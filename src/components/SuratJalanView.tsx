@@ -25,15 +25,19 @@ import {
   extractSpreadsheetId,
   fetchSpreadsheetMetadata,
   fetchSpreadsheetRows,
+  findSpreadsheetByName,
   GoogleSheetsAuthError,
   ParsedSheetSuratJalanRow,
+  pickPreferredSheetTitle,
   SpreadsheetMetadata,
   syncSuratJalanBatchToGoogleSheet,
   syncSuratJalanToGoogleSheet,
+  TARGET_SPREADSHEET_NAME,
 } from '../services/googleSheetsService';
 import {
   getNextSuratJalanNoForDate,
   normalizeSuratJalanNoDo,
+  parseSuratJalanCsvText,
 } from '../services/suratJalanService';
 import {
   SURAT_JALAN_DOKUMEN_OPTIONS,
@@ -49,6 +53,8 @@ import {
 } from '../utils/deliveryCalculations';
 
 const SJ_DRAFTS_STORAGE_KEY = 'sj_drafts_v1';
+const SJ_SPREADSHEET_URL_STORAGE_KEY = 'sj_spreadsheet_url_v1';
+const LATEST_BASELINE_CSV_URL = '/assets/aistudio/DATA_SURAT_JALAN_BALIK_4310fb27';
 
 interface DraftSuratJalanItem {
   draftId: string;
@@ -132,6 +138,18 @@ function loadSavedDrafts(): DraftSuratJalanItem[] {
   }
 }
 
+function loadSavedSpreadsheetUrl(): string {
+  try {
+    const saved = window.localStorage.getItem(SJ_SPREADSHEET_URL_STORAGE_KEY);
+    if (saved && extractSpreadsheetId(saved)) {
+      return saved;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return DEFAULT_SPREADSHEET_URL;
+}
+
 export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
   entries,
   onSave,
@@ -158,13 +176,18 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
     Boolean(getSheetsAccessToken())
   );
   const [isConnectingSheets, setIsConnectingSheets] = useState(false);
-  const [spreadsheetUrl, setSpreadsheetUrl] = useState<string>(DEFAULT_SPREADSHEET_URL);
+  const [spreadsheetUrl, setSpreadsheetUrl] = useState<string>(() => loadSavedSpreadsheetUrl());
   const [sheetMetadata, setSheetMetadata] = useState<SpreadsheetMetadata | null>(null);
   const [selectedSheetTitle, setSelectedSheetTitle] = useState<string>('');
   const [sheetRows, setSheetRows] = useState<ParsedSheetSuratJalanRow[]>([]);
+  const [hasLoadedSheetRows, setHasLoadedSheetRows] = useState(false);
+  const [baselineSheetRows, setBaselineSheetRows] = useState<ParsedSheetSuratJalanRow[]>([]);
   const [isLoadingSheetRows, setIsLoadingSheetRows] = useState(false);
   const [sheetsError, setSheetsError] = useState<string | null>(null);
   const [isLoadingSheetMeta, setIsLoadingSheetMeta] = useState(false);
+  const [hasAutoResolvedDes2026, setHasAutoResolvedDes2026] = useState(false);
+  const [isSearchingDes2026, setIsSearchingDes2026] = useState(false);
+  const [driveLookupNotice, setDriveLookupNotice] = useState<string | null>(null);
 
   // Explicit confirmation modal states before writing to Google Sheets
   const [pendingConfirmForm, setPendingConfirmForm] = useState<SuratJalanFormState | null>(null);
@@ -182,14 +205,59 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
     }
   }, [drafts]);
 
+  useEffect(() => {
+    try {
+      if (extractSpreadsheetId(spreadsheetUrl)) {
+        window.localStorage.setItem(SJ_SPREADSHEET_URL_STORAGE_KEY, spreadsheetUrl.trim());
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [spreadsheetUrl]);
+
+  useEffect(() => {
+    let active = true;
+    fetch(LATEST_BASELINE_CSV_URL)
+      .then((res) => (res.ok ? res.text() : ''))
+      .then((csvText) => {
+        if (!active || !csvText) return;
+        const parsed = parseSuratJalanCsvText(csvText);
+        setBaselineSheetRows(parsed);
+      })
+      .catch(() => {
+        // Ignore baseline CSV load failure
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const activeSpreadsheetId = useMemo(
     () => extractSpreadsheetId(spreadsheetUrl) || DEFAULT_SPREADSHEET_ID,
     [spreadsheetUrl]
   );
 
+  const isSpreadsheetUrlValid = useMemo(
+    () => Boolean(extractSpreadsheetId(spreadsheetUrl)),
+    [spreadsheetUrl]
+  );
+
+  const effectiveSheetRows = useMemo(
+    () => (hasSheetsToken && hasLoadedSheetRows ? sheetRows : baselineSheetRows),
+    [hasSheetsToken, hasLoadedSheetRows, sheetRows, baselineSheetRows]
+  );
+
+  const latestBaselineDate = useMemo(() => {
+    if (baselineSheetRows.length === 0) return '';
+    return baselineSheetRows.reduce(
+      (max, row) => (row.tanggal > max ? row.tanggal : max),
+      baselineSheetRows[0].tanggal
+    );
+  }, [baselineSheetRows]);
+
   // Assign deterministic per-date sequential numbers across [Cloud + Sheet + Drafts]
   const draftsWithPreviewNo = useMemo<DraftSuratJalanWithNo[]>(() => {
-    const baseEntries = [...entries, ...sheetRows];
+    const baseEntries = [...entries, ...effectiveSheetRows];
     const perDateCounter = new Map<string, number>();
 
     return drafts.map((draft) => {
@@ -204,7 +272,7 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
         previewNo: Math.min(nextNo, VALIDATION_LIMITS.MAX_SURAT_JALAN_NO),
       };
     });
-  }, [drafts, entries, sheetRows]);
+  }, [drafts, entries, effectiveSheetRows]);
 
   // Sequential number considers Cloud + Sheet + Drafts and resets to 1 on each new date
   const previewNo = useMemo(() => {
@@ -216,11 +284,11 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
     }
     const combined = [
       ...entries,
-      ...sheetRows,
+      ...effectiveSheetRows,
       ...draftsWithPreviewNo.map((d) => ({ tanggal: d.tanggal, no: d.previewNo })),
     ];
     return getNextSuratJalanNoForDate(combined, tanggal);
-  }, [entries, sheetRows, draftsWithPreviewNo, tanggal, editingDraftId]);
+  }, [entries, effectiveSheetRows, draftsWithPreviewNo, tanggal, editingDraftId]);
 
   const cloudDoMap = useMemo(() => {
     const map = new Map<string, DuplicateDoMatch>();
@@ -241,7 +309,7 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
 
   const sheetDoMap = useMemo(() => {
     const map = new Map<string, DuplicateDoMatch>();
-    sheetRows.forEach((r) => {
+    effectiveSheetRows.forEach((r) => {
       const key = normalizeSuratJalanNoDo(r.noDO);
       if (key && !map.has(key)) {
         map.set(key, {
@@ -254,7 +322,7 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
       }
     });
     return map;
-  }, [sheetRows]);
+  }, [effectiveSheetRows]);
 
   const findDuplicateDo = (
     candidateNoDo: string,
@@ -323,6 +391,9 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
         setSheetMetadata(null);
         setSelectedSheetTitle('');
         setSheetRows([]);
+        setHasLoadedSheetRows(false);
+        setHasAutoResolvedDes2026(false);
+        setDriveLookupNotice(null);
       }
     });
     return () => unsub();
@@ -334,6 +405,7 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
     try {
       const rows = await fetchSpreadsheetRows(token, spreadsheetId, tabTitle);
       setSheetRows(rows);
+      setHasLoadedSheetRows(true);
     } catch (err) {
       if (err instanceof GoogleSheetsAuthError) {
         clearSheetsAccessToken();
@@ -352,9 +424,9 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
     try {
       const meta = await fetchSpreadsheetMetadata(spreadsheetId, token);
       setSheetMetadata(meta);
-      const nextTab = meta.sheets.some((s) => s.title === selectedSheetTitle)
-        ? selectedSheetTitle
-        : meta.sheets[0].title;
+      const keepCurrentSelection =
+        sheetMetadata?.spreadsheetId === spreadsheetId ? selectedSheetTitle : undefined;
+      const nextTab = pickPreferredSheetTitle(meta.sheets, keepCurrentSelection);
       setSelectedSheetTitle(nextTab);
       await loadRowsForTab(token, spreadsheetId, nextTab);
       return meta;
@@ -370,10 +442,73 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
     }
   };
 
+  const resolveDes2026SpreadsheetId = async (
+    token: string,
+    forceSearch = false
+  ): Promise<string> => {
+    const shouldSearch =
+      forceSearch ||
+      (!hasAutoResolvedDes2026 && activeSpreadsheetId === DEFAULT_SPREADSHEET_ID);
+    if (!shouldSearch) {
+      return activeSpreadsheetId;
+    }
+
+    setIsSearchingDes2026(true);
+    try {
+      const result = await findSpreadsheetByName(token, TARGET_SPREADSHEET_NAME);
+      setHasAutoResolvedDes2026(true);
+
+      if (result.file) {
+        const nextUrl = `https://docs.google.com/spreadsheets/d/${result.file.id}/edit`;
+        setDriveLookupNotice(
+          `Terhubung ke file spreadsheet "${result.file.name}". Setiap input baru akan langsung dikirim ke file ini.`
+        );
+        if (result.file.id !== activeSpreadsheetId) {
+          setSelectedSheetTitle('');
+          setSpreadsheetUrl(nextUrl);
+        }
+        return result.file.id;
+      }
+
+      if (result.permissionDenied && forceSearch) {
+        setDriveLookupNotice(
+          `Izinkan akses Google Drive saat login Google agar file "${TARGET_SPREADSHEET_NAME}" dapat ditemukan otomatis.`
+        );
+      } else if (forceSearch) {
+        setDriveLookupNotice(
+          `File spreadsheet bernama "${TARGET_SPREADSHEET_NAME}" belum ditemukan di Google Drive akun ini. Gunakan kolom Link Spreadsheet untuk menempel tautannya secara manual.`
+        );
+      }
+      return activeSpreadsheetId;
+    } catch (err) {
+      if (err instanceof GoogleSheetsAuthError) {
+        clearSheetsAccessToken();
+      }
+      return activeSpreadsheetId;
+    } finally {
+      setIsSearchingDes2026(false);
+    }
+  };
+
   useEffect(() => {
+    setHasLoadedSheetRows(false);
     const token = getSheetsAccessToken();
     if (!hasSheetsToken || !token) return;
-    void loadMetadataForSpreadsheet(token, activeSpreadsheetId);
+    let cancelled = false;
+
+    const initLoad = async () => {
+      const resolvedId = await resolveDes2026SpreadsheetId(token, false);
+      if (cancelled) return;
+      if (resolvedId !== activeSpreadsheetId) {
+        return;
+      }
+      await loadMetadataForSpreadsheet(token, resolvedId);
+    };
+
+    void initLoad();
+    return () => {
+      cancelled = true;
+    };
   }, [hasSheetsToken, activeSpreadsheetId]);
 
   useEffect(() => {
@@ -385,10 +520,12 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
 
   const handleConnectSheets = async () => {
     setSheetsError(null);
+    setDriveLookupNotice(null);
     setIsConnectingSheets(true);
     try {
       const token = await connectGoogleSheets();
-      await loadMetadataForSpreadsheet(token, activeSpreadsheetId);
+      const resolvedId = await resolveDes2026SpreadsheetId(token, false);
+      await loadMetadataForSpreadsheet(token, resolvedId);
     } catch (err) {
       const code =
         typeof err === 'object' && err !== null && 'code' in err
@@ -404,16 +541,41 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
     }
   };
 
+  const handleFindDes2026Click = async () => {
+    setSheetsError(null);
+    setDriveLookupNotice(null);
+    setIsConnectingSheets(true);
+    try {
+      const token = getSheetsAccessToken() || (await connectGoogleSheets());
+      const resolvedId = await resolveDes2026SpreadsheetId(token, true);
+      await loadMetadataForSpreadsheet(token, resolvedId);
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      if (code !== 'auth/popup-closed-by-user') {
+        setSheetsError(
+          err instanceof Error
+            ? err.message
+            : `Gagal mencari file spreadsheet "${TARGET_SPREADSHEET_NAME}".`
+        );
+      }
+    } finally {
+      setIsConnectingSheets(false);
+    }
+  };
+
   const todayCount = useMemo(() => {
     const mergedKeys = new Set<string>();
     entries.forEach((e) => {
       if (e.tanggal === tanggal) mergedKeys.add(e.noDO.trim().toLowerCase());
     });
-    sheetRows.forEach((r) => {
+    effectiveSheetRows.forEach((r) => {
       if (r.tanggal === tanggal) mergedKeys.add(r.noDO.trim().toLowerCase());
     });
     return mergedKeys.size;
-  }, [entries, sheetRows, tanggal]);
+  }, [entries, effectiveSheetRows, tanggal]);
 
   const resetFormAfterAction = (preserveVendor: boolean) => {
     setNoDO('');
@@ -544,21 +706,30 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
 
     try {
       let token = getSheetsAccessToken();
-      let targetTab = selectedSheetTitle;
-      let latestSheetRows = sheetRows;
-
       if (!token) {
         token = await connectGoogleSheets();
       }
-      if (!targetTab || sheetMetadata?.spreadsheetId !== activeSpreadsheetId) {
-        const meta = await fetchSpreadsheetMetadata(activeSpreadsheetId, token);
+      const targetSpreadsheetId = await resolveDes2026SpreadsheetId(token, false);
+      let targetTab =
+        sheetMetadata?.spreadsheetId === targetSpreadsheetId ? selectedSheetTitle : '';
+      let targetSpreadsheetTitle =
+        sheetMetadata?.spreadsheetId === targetSpreadsheetId
+          ? sheetMetadata.spreadsheetTitle
+          : TARGET_SPREADSHEET_NAME;
+      let latestSheetRows =
+        targetSpreadsheetId === activeSpreadsheetId ? effectiveSheetRows : [];
+
+      if (!targetTab || sheetMetadata?.spreadsheetId !== targetSpreadsheetId) {
+        const meta = await fetchSpreadsheetMetadata(targetSpreadsheetId, token);
         setSheetMetadata(meta);
-        targetTab = meta.sheets[0].title;
+        targetSpreadsheetTitle = meta.spreadsheetTitle;
+        targetTab = pickPreferredSheetTitle(meta.sheets);
         setSelectedSheetTitle(targetTab);
       }
       try {
-        latestSheetRows = await fetchSpreadsheetRows(token, activeSpreadsheetId, targetTab);
+        latestSheetRows = await fetchSpreadsheetRows(token, targetSpreadsheetId, targetTab);
         setSheetRows(latestSheetRows);
+        setHasLoadedSheetRows(true);
       } catch {
         // Keep existing cache if transient read fails
       }
@@ -587,7 +758,7 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
       // 2. Send automatically to Google Spreadsheet (top-to-bottom unfilled row)
       const sheetResult = await syncSuratJalanToGoogleSheet({
         accessToken: token,
-        spreadsheetId: activeSpreadsheetId,
+        spreadsheetId: targetSpreadsheetId,
         sheetTitle: targetTab,
         entry: {
           no: saved.no,
@@ -600,11 +771,11 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
         previousMatch: null,
       });
 
-      void loadRowsForTab(token, activeSpreadsheetId, targetTab);
+      void loadRowsForTab(token, targetSpreadsheetId, targetTab);
 
       setStatusMsg({
         type: 'ok',
-        text: `Data No. ${saved.no} (${formToSave.noDO}) otomatis terkirim ke Google Spreadsheet (Tab "${targetTab}", baris ${sheetResult.rowNumber}).`,
+        text: `Data No. ${saved.no} (${formToSave.noDO}) otomatis terkirim ke "${targetSpreadsheetTitle}" (Tab "${targetTab}", baris ${sheetResult.rowNumber}).`,
       });
 
       setPendingConfirmForm(null);
@@ -644,21 +815,30 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
 
     try {
       let token = getSheetsAccessToken();
-      let targetTab = selectedSheetTitle;
-      let latestSheetRows = sheetRows;
-
       if (!token) {
         token = await connectGoogleSheets();
       }
-      if (!targetTab || sheetMetadata?.spreadsheetId !== activeSpreadsheetId) {
-        const meta = await fetchSpreadsheetMetadata(activeSpreadsheetId, token);
+      const targetSpreadsheetId = await resolveDes2026SpreadsheetId(token, false);
+      let targetTab =
+        sheetMetadata?.spreadsheetId === targetSpreadsheetId ? selectedSheetTitle : '';
+      let targetSpreadsheetTitle =
+        sheetMetadata?.spreadsheetId === targetSpreadsheetId
+          ? sheetMetadata.spreadsheetTitle
+          : TARGET_SPREADSHEET_NAME;
+      let latestSheetRows =
+        targetSpreadsheetId === activeSpreadsheetId ? effectiveSheetRows : [];
+
+      if (!targetTab || sheetMetadata?.spreadsheetId !== targetSpreadsheetId) {
+        const meta = await fetchSpreadsheetMetadata(targetSpreadsheetId, token);
         setSheetMetadata(meta);
-        targetTab = meta.sheets[0].title;
+        targetSpreadsheetTitle = meta.spreadsheetTitle;
+        targetTab = pickPreferredSheetTitle(meta.sheets);
         setSelectedSheetTitle(targetTab);
       }
       try {
-        latestSheetRows = await fetchSpreadsheetRows(token, activeSpreadsheetId, targetTab);
+        latestSheetRows = await fetchSpreadsheetRows(token, targetSpreadsheetId, targetTab);
         setSheetRows(latestSheetRows);
+        setHasLoadedSheetRows(true);
       } catch {
         // Keep cached sheetRows if transient fetch fails
       }
@@ -712,7 +892,7 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
       // 2. Send all saved entries automatically to Google Spreadsheet (top-to-bottom unfilled rows)
       const sheetResult = await syncSuratJalanBatchToGoogleSheet({
         accessToken: token,
-        spreadsheetId: activeSpreadsheetId,
+        spreadsheetId: targetSpreadsheetId,
         sheetTitle: targetTab,
         entries: savedEntries.map((item) => ({
           no: item.no,
@@ -724,7 +904,7 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
         })),
       });
 
-      void loadRowsForTab(token, activeSpreadsheetId, targetTab);
+      void loadRowsForTab(token, targetSpreadsheetId, targetTab);
 
       const rowDesc =
         sheetResult.firstRowNumber === sheetResult.lastRowNumber
@@ -733,7 +913,7 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
 
       setStatusMsg({
         type: 'ok',
-        text: `${savedEntries.length} data Draft otomatis terkirim ke Google Spreadsheet (Tab "${targetTab}", ${rowDesc}).`,
+        text: `${savedEntries.length} data Draft otomatis terkirim ke "${targetSpreadsheetTitle}" (Tab "${targetTab}", ${rowDesc}).`,
       });
 
       setPendingConfirmBatch(null);
@@ -829,7 +1009,7 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
           </div>
 
           <a
-            href={spreadsheetUrl || DEFAULT_SPREADSHEET_URL}
+            href={isSpreadsheetUrlValid ? spreadsheetUrl.trim() : DEFAULT_SPREADSHEET_URL}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 px-3.5 py-2.5 border border-slate-200 bg-white text-slate-700 text-xs sm:text-sm font-medium rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
@@ -861,6 +1041,9 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
                 ) : (
                   <span className="text-[11px] font-medium text-amber-700">
                     Hubungkan Google Sheets untuk mengirim langsung ke spreadsheet
+                    {baselineSheetRows.length > 0 && latestBaselineDate
+                      ? ` · Acuan CSV ${baselineSheetRows.length} baris (s.d. ${formatIndonesianShortDate(latestBaselineDate)})`
+                      : ''}
                   </span>
                 )}
               </div>
@@ -930,31 +1113,66 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
-          <label
-            htmlFor="sj-spreadsheet-url"
-            className="text-xs font-medium text-slate-600 shrink-0"
-          >
-            Link Spreadsheet:
-          </label>
-          <input
-            id="sj-spreadsheet-url"
-            type="url"
-            value={spreadsheetUrl}
-            onChange={(e) => setSpreadsheetUrl(e.target.value)}
-            placeholder={DEFAULT_SPREADSHEET_URL}
-            className="flex-1 h-9 px-3 rounded-lg border border-slate-200 bg-slate-50 text-xs font-mono text-slate-700 focus:bg-white focus:border-blue-600 focus:outline-none"
-          />
-          {spreadsheetUrl !== DEFAULT_SPREADSHEET_URL && (
+        <div className="space-y-1.5 pt-1">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <label
+              htmlFor="sj-spreadsheet-url"
+              className="text-xs font-medium text-slate-600 shrink-0"
+            >
+              Link Spreadsheet:
+            </label>
+            <input
+              id="sj-spreadsheet-url"
+              type="url"
+              value={spreadsheetUrl}
+              onChange={(e) => {
+                setSpreadsheetUrl(e.target.value);
+                setDriveLookupNotice(null);
+              }}
+              placeholder={DEFAULT_SPREADSHEET_URL}
+              className={`flex-1 h-9 px-3 rounded-lg border text-xs font-mono focus:bg-white focus:outline-none ${
+                spreadsheetUrl.trim() && !isSpreadsheetUrlValid
+                  ? 'border-amber-400 bg-amber-50/40 text-amber-900 focus:border-amber-600'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 focus:border-blue-600'
+              }`}
+            />
             <button
               type="button"
-              onClick={() => setSpreadsheetUrl(DEFAULT_SPREADSHEET_URL)}
-              className="text-xs font-medium text-blue-700 hover:underline cursor-pointer shrink-0"
+              disabled={isConnectingSheets || isLoadingSheetMeta || isSearchingDes2026}
+              onClick={() => void handleFindDes2026Click()}
+              className="h-9 px-3 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 text-xs font-semibold hover:bg-blue-100 disabled:opacity-60 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             >
-              Reset Default
+              {isSearchingDes2026
+                ? `Mencari ${TARGET_SPREADSHEET_NAME}...`
+                : `Pakai File "${TARGET_SPREADSHEET_NAME}"`}
             </button>
+            {spreadsheetUrl !== DEFAULT_SPREADSHEET_URL && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSpreadsheetUrl(DEFAULT_SPREADSHEET_URL);
+                  setDriveLookupNotice(null);
+                }}
+                className="text-xs font-medium text-blue-700 hover:underline cursor-pointer shrink-0"
+              >
+                Reset Default
+              </button>
+            )}
+          </div>
+          {spreadsheetUrl.trim() && !isSpreadsheetUrlValid && (
+            <p className="text-[11px] text-amber-700">
+              Format link belum valid. Tempel URL Google Spreadsheet lengkap (contoh:
+              https://docs.google.com/spreadsheets/d/...)
+            </p>
           )}
         </div>
+
+        {driveLookupNotice && (
+          <div className="rounded-lg px-3.5 py-2.5 text-xs font-medium flex items-start gap-2 border bg-blue-50 border-blue-200 text-blue-900">
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-blue-700" />
+            <span>{driveLookupNotice}</span>
+          </div>
+        )}
 
         {sheetsError && (
           <div className="rounded-lg px-3.5 py-2.5 text-xs font-medium flex items-start gap-2 border bg-amber-50 border-amber-200 text-amber-900">
@@ -1401,7 +1619,7 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
               <div className="flex justify-between gap-2">
                 <span className="text-slate-500">Target Spreadsheet</span>
                 <span className="font-semibold text-slate-900 text-right truncate max-w-[220px]">
-                  {sheetMetadata?.spreadsheetTitle || 'DATA_SURAT_JALAN_BALIK'}
+                  {sheetMetadata?.spreadsheetTitle || TARGET_SPREADSHEET_NAME}
                 </span>
               </div>
               {selectedSheetTitle && (
@@ -1519,7 +1737,7 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
               <div className="flex justify-between gap-2">
                 <span className="text-slate-500">Target Spreadsheet</span>
                 <span className="font-semibold text-slate-900 text-right truncate max-w-[260px]">
-                  {sheetMetadata?.spreadsheetTitle || 'DATA_SURAT_JALAN_BALIK'}
+                  {sheetMetadata?.spreadsheetTitle || TARGET_SPREADSHEET_NAME}
                 </span>
               </div>
               {selectedSheetTitle && (

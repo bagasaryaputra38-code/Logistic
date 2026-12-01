@@ -2,6 +2,13 @@ import { SURAT_JALAN_VENDORS, SuratJalanVendor } from '../types/delivery';
 
 export const DEFAULT_SPREADSHEET_ID = '1dbNYotgReV4jljVDkzgQ-udzt0XbxHYCYa49CqpGcD4';
 export const DEFAULT_SPREADSHEET_URL = `https://docs.google.com/spreadsheets/d/${DEFAULT_SPREADSHEET_ID}/edit`;
+export const TARGET_SPREADSHEET_NAME = 'Des 2026';
+
+export interface DriveSpreadsheetMatch {
+  id: string;
+  name: string;
+  webViewLink: string;
+}
 
 export class GoogleSheetsAuthError extends Error {
   constructor(message: string) {
@@ -163,6 +170,87 @@ export async function fetchSpreadsheetMetadata(
     spreadsheetId,
     spreadsheetTitle: String(data.properties?.title || 'Spreadsheet Surat Jalan'),
     sheets,
+  };
+}
+
+export function pickPreferredSheetTitle(
+  sheets: Array<{ sheetId: number; title: string }>,
+  currentSelection?: string
+): string {
+  if (sheets.length === 0) return '';
+  if (currentSelection && sheets.some((s) => s.title === currentSelection)) {
+    return currentSelection;
+  }
+  const normalizedTarget = TARGET_SPREADSHEET_NAME.toLowerCase();
+  const exactDes = sheets.find((s) => s.title.trim().toLowerCase() === normalizedTarget);
+  if (exactDes) return exactDes.title;
+
+  const partialDes = sheets.find((s) => s.title.toLowerCase().includes(normalizedTarget));
+  if (partialDes) return partialDes.title;
+
+  const fullMonthDes = sheets.find((s) => s.title.toLowerCase().includes('desember 2026'));
+  if (fullMonthDes) return fullMonthDes.title;
+
+  return sheets[0].title;
+}
+
+export async function findSpreadsheetByName(
+  accessToken: string,
+  targetName: string = TARGET_SPREADSHEET_NAME
+): Promise<{ file: DriveSpreadsheetMatch | null; permissionDenied: boolean }> {
+  const cleanTarget = targetName.trim();
+  const escaped = cleanTarget.replace(/'/g, "\\'");
+  const q = `mimeType='application/vnd.google-apps.spreadsheet' and trashed=false and (name contains '${escaped}' or name contains 'Desember 2026')`;
+  const url = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(
+    q
+  )}&orderBy=${encodeURIComponent(
+    'modifiedTime desc'
+  )}&pageSize=20&includeItemsFromAllDrives=true&supportsAllDrives=true&fields=${encodeURIComponent(
+    'files(id,name,webViewLink,modifiedTime)'
+  )}`;
+
+  const res = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+
+  if (res.status === 401) {
+    throw new GoogleSheetsAuthError(
+      'Sesi izin Google Drive/Sheets telah berakhir. Silakan hubungkan kembali akun Google Anda.'
+    );
+  }
+  if (res.status === 403) {
+    return { file: null, permissionDenied: true };
+  }
+  if (!res.ok) {
+    return { file: null, permissionDenied: false };
+  }
+
+  const data = (await res.json()) as {
+    files?: Array<{ id?: string; name?: string; webViewLink?: string }>;
+  };
+  const files = (data.files || []).filter((f): f is { id: string; name: string; webViewLink?: string } =>
+    Boolean(f.id && f.name)
+  );
+  if (files.length === 0) {
+    return { file: null, permissionDenied: false };
+  }
+
+  const targetLower = cleanTarget.toLowerCase();
+  const ranked =
+    files.find((f) => f.name.trim().toLowerCase() === targetLower) ??
+    files.find((f) => f.name.toLowerCase().includes(targetLower)) ??
+    files[0];
+
+  return {
+    file: {
+      id: ranked.id,
+      name: ranked.name,
+      webViewLink:
+        ranked.webViewLink || `https://docs.google.com/spreadsheets/d/${ranked.id}/edit`,
+    },
+    permissionDenied: false,
   };
 }
 
