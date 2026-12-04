@@ -24,6 +24,7 @@ import {
   formatNumber,
   generateWhatsAppReport,
   INITIAL_NOV_19_SAMPLE,
+  isEndOfMonthDate,
   parseWhatsAppReport,
   roundTon,
 } from '../utils/deliveryCalculations';
@@ -226,6 +227,8 @@ export const InputFormView: React.FC<InputFormViewProps> = ({
       mtdMode: 'auto',
       ...autoMtd,
       notes: '',
+      isBackDate:
+        isEndOfMonthDate(initialDate) && reports.some((r) => r.date === initialDate),
     };
   });
 
@@ -234,10 +237,16 @@ export const InputFormView: React.FC<InputFormViewProps> = ({
   const [waFeedback, setWaFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const existingForDate = useMemo(
-    () => reports.find((r) => r.date === form.date) ?? null,
+  const existingReportsForDate = useMemo(
+    () => reports.filter((r) => r.date === form.date),
     [reports, form.date]
   );
+
+  const isEndOfMonth = useMemo(() => isEndOfMonthDate(form.date), [form.date]);
+  const isAdditionalEndOfMonth = isEndOfMonth && existingReportsForDate.length > 0;
+  const isLockedDuplicate = !isEndOfMonth && existingReportsForDate.length > 0;
+  const effectiveIsBackDate =
+    isEndOfMonth && (isAdditionalEndOfMonth || Boolean(form.isBackDate));
 
   const previousReport = useMemo(
     () => findPreviousMonthReport(reports, form.date),
@@ -365,8 +374,15 @@ export const InputFormView: React.FC<InputFormViewProps> = ({
 
   const handleDateChange = (newDate: string) => {
     const prevForNewDate = findPreviousMonthReport(reports, newDate);
+    const endOfMonth = isEndOfMonthDate(newDate);
+    const hasExistingOnNewDate = reports.some((r) => r.date === newDate);
+    setFormError(null);
     setForm((prev) => {
-      const next = { ...prev, date: newDate };
+      const next: DeliveryFormState = {
+        ...prev,
+        date: newDate,
+        isBackDate: endOfMonth && hasExistingOnNewDate,
+      };
       return applyFormCalculations(next, prevForNewDate, autoOthers, autoOthers);
     });
   };
@@ -468,6 +484,11 @@ export const InputFormView: React.FC<InputFormViewProps> = ({
         ...prev,
         ...result.data,
       };
+      const targetEndOfMonth = isEndOfMonthDate(merged.date);
+      const targetHasExisting = reports.some((r) => r.date === merged.date);
+      merged.isBackDate = targetEndOfMonth
+        ? targetHasExisting || Boolean(result.data.isBackDate)
+        : false;
       const seg = computeSegmentDailyTotals(merged);
       if (result.data.dailyJktTotal === undefined) {
         merged.dailyJktTotal = seg.jkt;
@@ -522,7 +543,7 @@ export const InputFormView: React.FC<InputFormViewProps> = ({
       return;
     }
 
-    if (existingForDate) {
+    if (isLockedDuplicate) {
       setFormError(
         `Data tanggal ${form.date} sudah tersimpan sebagai data final dan tidak dapat diedit atau ditimpa.`
       );
@@ -530,7 +551,10 @@ export const InputFormView: React.FC<InputFormViewProps> = ({
     }
 
     try {
-      await onSave(form);
+      await onSave({
+        ...form,
+        isBackDate: effectiveIsBackDate,
+      });
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Gagal menyimpan laporan.');
     }
@@ -744,9 +768,40 @@ export const InputFormView: React.FC<InputFormViewProps> = ({
               onChange={(e) => handleDateChange(e.target.value)}
               className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 focus:outline-none"
             />
-            <p className="text-xs text-slate-600 font-medium">
-              {formatIndonesianDate(form.date)}
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs text-slate-600 font-medium">
+                {formatIndonesianDate(form.date)}
+              </p>
+              {effectiveIsBackDate && (
+                <span className="px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-[11px] font-bold text-amber-900">
+                  (BACK DATE)
+                </span>
+              )}
+            </div>
+            {isEndOfMonth && (
+              <div className="pt-1">
+                {isAdditionalEndOfMonth ? (
+                  <div className="text-[11px] font-medium text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                    Tanggal akhir bulan ({existingReportsForDate.length} data sudah ada). Inputan
+                    tambahan diizinkan dan otomatis diberi tag <strong>(BACK DATE)</strong>.
+                  </div>
+                ) : (
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.isBackDate)}
+                      onChange={(e) =>
+                        setForm((prev) => ({ ...prev, isBackDate: e.target.checked }))
+                      }
+                      className="rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                    />
+                    <span>
+                      Tandai sebagai <strong>(BACK DATE)</strong> (inputan akhir bulan)
+                    </span>
+                  </label>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="lg:col-span-7 flex flex-col gap-3">
@@ -801,9 +856,16 @@ export const InputFormView: React.FC<InputFormViewProps> = ({
                   pada blok <strong>TODAY</strong> dan seluruh segmen sesuai draft.
                 </span>
               )}
-              {existingForDate && (
+              {isAdditionalEndOfMonth && (
+                <div className="text-amber-800 font-medium mt-1">
+                  Sudah tercatat {existingReportsForDate.length} inputan pada tanggal akhir bulan{' '}
+                  {form.date}. Inputan baru ini tetap dapat disimpan dengan tag{' '}
+                  <strong>(BACK DATE)</strong>.
+                </div>
+              )}
+              {isLockedDuplicate && (
                 <div className="text-red-700 font-semibold mt-1">
-                  Data tanggal {form.date} sudah tersimpan sebagai data final dan tidak dapat diedit atau ditimpa. Silakan pilih tanggal lain.
+                  Data tanggal {form.date} sudah tersimpan sebagai data final dan tidak dapat diedit atau ditimpa. Silakan pilih tanggal lain (inputan lebih dari 1 kali hanya berlaku di tanggal akhir bulan).
                 </div>
               )}
             </div>
@@ -1243,7 +1305,7 @@ export const InputFormView: React.FC<InputFormViewProps> = ({
 
             <button
               type="submit"
-              disabled={isSaving || Boolean(existingForDate)}
+              disabled={isSaving || isLockedDuplicate}
               className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-blue-700 text-white text-sm font-medium rounded-lg hover:bg-blue-800 focus:ring-2 focus:ring-blue-300 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer"
             >
               {isSaving ? (
@@ -1251,7 +1313,11 @@ export const InputFormView: React.FC<InputFormViewProps> = ({
               ) : (
                 <Save className="w-4 h-4" />
               )}
-              {isSaving ? 'Menyimpan...' : 'Simpan & Lihat Rekap Otomatis'}
+              {isSaving
+                ? 'Menyimpan...'
+                : effectiveIsBackDate
+                  ? 'Simpan (BACK DATE) & Lihat Rekap'
+                  : 'Simpan & Lihat Rekap Otomatis'}
             </button>
           </div>
         </section>

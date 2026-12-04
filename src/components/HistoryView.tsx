@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { DeliveryReport, MONTHLY_TARGET_TON, VALIDATION_LIMITS } from '../types/delivery';
 import {
+  compareReportsNewestFirst,
   computeDailyTotals,
   exportReportsToCsv,
   exportReportsToXlsx,
@@ -22,13 +23,14 @@ import {
   formatIndonesianShortDate,
   formatNumber,
   getDaysInMonth,
+  isEndOfMonthDate,
   roundTon,
 } from '../utils/deliveryCalculations';
 import { MonthlyTargetChart } from './MonthlyTargetChart';
 
 interface HistoryViewProps {
   reports: DeliveryReport[];
-  onViewReport: (date: string) => void;
+  onViewReport: (reportId: string) => void;
   onNewReport: () => void;
   isAdmin?: boolean;
   onDeleteReport?: (report: DeliveryReport) => Promise<void>;
@@ -45,7 +47,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
 }) => {
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState<string>('');
-  const [hoveredDailyDate, setHoveredDailyDate] = useState<string | null>(null);
+  const [hoveredDailyId, setHoveredDailyId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<DeliveryReport | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -58,11 +60,18 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   const canDelete = Boolean(isAdmin && onDeleteReport);
   const canEditDate = Boolean(isAdmin && onEditReportDate);
 
-  const dateConflictReport = useMemo(() => {
-    if (!pendingEditDate || !VALIDATION_LIMITS.DATE_REGEX.test(newDateInput)) return null;
-    if (newDateInput === pendingEditDate.date) return null;
-    return reports.find((r) => r.id !== pendingEditDate.id && r.date === newDateInput) ?? null;
+  const targetDateEndOfMonth = useMemo(
+    () => (VALIDATION_LIMITS.DATE_REGEX.test(newDateInput) ? isEndOfMonthDate(newDateInput) : false),
+    [newDateInput]
+  );
+
+  const otherReportsOnNewDate = useMemo(() => {
+    if (!pendingEditDate || !VALIDATION_LIMITS.DATE_REGEX.test(newDateInput)) return [];
+    if (newDateInput === pendingEditDate.date) return [];
+    return reports.filter((r) => r.id !== pendingEditDate.id && r.date === newDateInput);
   }, [pendingEditDate, newDateInput, reports]);
+
+  const dateConflictReport = !targetDateEndOfMonth ? (otherReportsOnNewDate[0] ?? null) : null;
 
   const handleConfirmDelete = async () => {
     if (!pendingDelete || !onDeleteReport) return;
@@ -123,10 +132,11 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
         return (
           r.date.includes(q) ||
           formatIndonesianShortDate(r.date).toLowerCase().includes(q) ||
-          (r.notes || '').toLowerCase().includes(q)
+          (r.notes || '').toLowerCase().includes(q) ||
+          (r.isBackDate && ('back date'.includes(q) || 'backdate'.includes(q)))
         );
       })
-      .sort((a, b) => b.date.localeCompare(a.date));
+      .sort(compareReportsNewestFirst);
   }, [reports, selectedMonth, searchTerm]);
 
   // Active month for 10.000 Ton monthly target trajectory
@@ -157,12 +167,12 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
 
   const activeDailyBarReport = useMemo(() => {
     if (chartReports.length === 0) return null;
-    if (hoveredDailyDate) {
-      const found = chartReports.find((r) => r.date === hoveredDailyDate);
+    if (hoveredDailyId) {
+      const found = chartReports.find((r) => r.id === hoveredDailyId);
       if (found) return found;
     }
     return chartReports[chartReports.length - 1];
-  }, [chartReports, hoveredDailyDate]);
+  }, [chartReports, hoveredDailyId]);
 
   return (
     <div className="space-y-6">
@@ -241,7 +251,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
       <MonthlyTargetChart
         reports={reports}
         monthKey={targetMonthKey}
-        onSelectDate={onViewReport}
+        onSelectReport={onViewReport}
       />
 
       {/* Daily Trend Bar Visualization */}
@@ -297,7 +307,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                   className="w-full h-auto block select-none"
                   role="img"
                   aria-label="Grafik tonase harian JKT dan SMG"
-                  onMouseLeave={() => setHoveredDailyDate(null)}
+                  onMouseLeave={() => setHoveredDailyId(null)}
                 >
                   {/* Horizontal Gridlines & Y-Axis Ticks */}
                   {yTicks.map((tick) => {
@@ -379,14 +389,14 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                     const jktH = Math.max(baseY - jktTopY, 0);
                     const totalTopY = getBarY(daily.combined);
                     const smgH = Math.max(jktTopY - totalTopY, 0);
-                    const isActive = activeDailyBarReport?.date === r.date;
+                    const isActive = activeDailyBarReport?.id === r.id;
 
                     return (
                       <g
                         key={r.id}
                         className="cursor-pointer"
-                        onMouseEnter={() => setHoveredDailyDate(r.date)}
-                        onClick={() => onViewReport(r.date)}
+                        onMouseEnter={() => setHoveredDailyId(r.id)}
+                        onClick={() => onViewReport(r.id)}
                       >
                         <rect
                           x={groupLeft}
@@ -453,6 +463,11 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                   <span className="font-semibold text-slate-900">
                     {formatIndonesianShortDate(activeDailyBarReport.date)}
                   </span>
+                  {activeDailyBarReport.isBackDate && (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-[10px] font-bold text-amber-900">
+                      (BACK DATE)
+                    </span>
+                  )}
                   <span aria-hidden="true" className="text-slate-300">
                     ·
                   </span>
@@ -535,8 +550,15 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                   return (
                     <tr key={r.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-3.5 px-5 whitespace-nowrap">
-                        <div className="font-medium text-slate-900">
-                          {formatIndonesianShortDate(r.date)}
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-slate-900">
+                            {formatIndonesianShortDate(r.date)}
+                          </span>
+                          {r.isBackDate && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-[10px] font-bold text-amber-900">
+                              (BACK DATE)
+                            </span>
+                          )}
                         </div>
                         <div className="text-xs font-mono tabular-nums text-slate-500">
                           {r.date}
@@ -567,13 +589,19 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                         </span>
                         <span className="text-slate-400"> · </span>
                         <span>{r.mtdMode === 'auto' ? 'Otomatis' : 'Manual'}</span>
+                        {r.isBackDate && (
+                          <>
+                            <span className="text-slate-400"> · </span>
+                            <span className="font-semibold text-amber-800">(BACK DATE)</span>
+                          </>
+                        )}
                         {r.isSample ? ' · Pratinjau' : ''}
                       </td>
                       <td className="py-3.5 px-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1.5">
                           <button
                             type="button"
-                            onClick={() => onViewReport(r.date)}
+                            onClick={() => onViewReport(r.id)}
                             title="Lihat Rekapitulasi"
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50/70 hover:bg-blue-100 rounded-md transition-colors cursor-pointer"
                           >
@@ -659,6 +687,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 <span className="text-slate-500">Tanggal Laporan</span>
                 <span className="font-semibold text-slate-900">
                   {formatIndonesianDate(pendingDelete.date)} ({pendingDelete.date})
+                  {pendingDelete.isBackDate ? ' (BACK DATE)' : ''}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
@@ -757,6 +786,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 <span className="text-slate-500">Tanggal Saat Ini</span>
                 <span className="font-semibold text-slate-900">
                   {formatIndonesianDate(pendingEditDate.date)} ({pendingEditDate.date})
+                  {pendingEditDate.isBackDate ? ' (BACK DATE)' : ''}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
@@ -789,6 +819,14 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 </p>
               )}
             </div>
+
+            {targetDateEndOfMonth && otherReportsOnNewDate.length > 0 && (
+              <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                Tanggal akhir bulan {newDateInput} sudah memiliki {otherReportsOnNewDate.length}{' '}
+                laporan. Memindahkan data ke tanggal ini akan memberinya tag{' '}
+                <strong>(BACK DATE)</strong>.
+              </div>
+            )}
 
             {dateConflictReport && (
               <div className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-lg px-3 py-2">

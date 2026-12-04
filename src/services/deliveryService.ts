@@ -20,7 +20,12 @@ import {
   DeliveryReportPayload,
   VALIDATION_LIMITS,
 } from '../types/delivery';
-import { INITIAL_NOV_19_SAMPLE, roundTon } from '../utils/deliveryCalculations';
+import {
+  compareReportsNewestFirst,
+  INITIAL_NOV_19_SAMPLE,
+  isEndOfMonthDate,
+  roundTon,
+} from '../utils/deliveryCalculations';
 
 export enum OperationType {
   CREATE = 'create',
@@ -128,12 +133,19 @@ export function sanitizeDeliveryPayload(
     mtdSmgTotal: clampMtd(form.mtdSmgTotal),
     mtdCombinedTotal: clampMtd(form.mtdCombinedTotal),
     notes: (form.notes || '').trim().slice(0, VALIDATION_LIMITS.MAX_NOTES_LENGTH),
+    isBackDate: isEndOfMonthDate(form.date) ? Boolean(form.isBackDate) : false,
   };
 }
 
 export function buildSharedReportId(date: string): string {
   const safeDate = date.replace(/[^0-9-]/g, '').slice(0, 10);
   return `shared_${safeDate}`;
+}
+
+export function buildBackDateReportId(date: string): string {
+  const safeDate = date.replace(/[^0-9-]/g, '').slice(0, 10);
+  const rand = Math.random().toString(36).slice(2, 6);
+  return `shared_${safeDate}_bd_${Date.now()}_${rand}`;
 }
 
 export function subscribeSharedReports(
@@ -145,7 +157,7 @@ export function subscribeSharedReports(
   return onSnapshot(
     q,
     (snapshot) => {
-      const byDate = new Map<string, DeliveryReport>();
+      const items: DeliveryReport[] = [];
 
       snapshot.docs.forEach((docSnap) => {
         const d = docSnap.data();
@@ -177,7 +189,7 @@ export function subscribeSharedReports(
             ? Number(d.mtdCombinedTotal)
             : roundTon(mtdJktTotal + mtdSmgTotal);
 
-        const item: DeliveryReport = {
+        items.push({
           id: docSnap.id,
           ownerId: String(d.ownerId || ''),
           date: String(d.date || ''),
@@ -205,28 +217,13 @@ export function subscribeSharedReports(
           mtdSmgTotal,
           mtdCombinedTotal,
           notes: String(d.notes || ''),
+          isBackDate: Boolean(d.isBackDate),
           createdAtMs: createdAtTs,
           updatedAtMs: updatedAtTs,
-        };
-
-        const existingForDate = byDate.get(item.date);
-        if (!existingForDate) {
-          byDate.set(item.date, item);
-        } else {
-          const itemUpdated = item.updatedAtMs ?? 0;
-          const prevUpdated = existingForDate.updatedAtMs ?? 0;
-          if (
-            itemUpdated > prevUpdated ||
-            (itemUpdated === prevUpdated && item.id.startsWith('shared_'))
-          ) {
-            byDate.set(item.date, item);
-          }
-        }
+        });
       });
 
-      const items = Array.from(byDate.values()).sort((a, b) =>
-        b.date.localeCompare(a.date)
-      );
+      items.sort(compareReportsNewestFirst);
       onData(items);
     },
     (error) => {
@@ -244,26 +241,40 @@ export async function saveDeliveryReport(
   form: DeliveryFormState
 ): Promise<string> {
   const payload = sanitizeDeliveryPayload(uid, form);
-  const targetId = buildSharedReportId(payload.date);
-  const docRef = doc(db, COLLECTION_NAME, targetId);
+  const baseId = buildSharedReportId(payload.date);
+  const baseDocRef = doc(db, COLLECTION_NAME, baseId);
+  const endOfMonth = isEndOfMonthDate(payload.date);
 
-  let docExists = false;
+  let existingCount = 0;
+  let baseExists = false;
   try {
-    const snap = await getDoc(docRef);
-    docExists = snap.exists();
+    const [baseSnap, sameDateSnap] = await Promise.all([
+      getDoc(baseDocRef),
+      getDocs(query(collection(db, COLLECTION_NAME), where('date', '==', payload.date))),
+    ]);
+    baseExists = baseSnap.exists();
+    existingCount = sameDateSnap.size;
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, `${COLLECTION_NAME}/${targetId}`);
+    handleFirestoreError(error, OperationType.GET, `${COLLECTION_NAME}/${baseId}`);
   }
 
-  if (docExists) {
+  const hasExistingOnDate = baseExists || existingCount > 0;
+  if (hasExistingOnDate && !endOfMonth) {
     throw new Error(
       `Laporan tanggal ${payload.date} sudah bersifat final dan tidak dapat diedit atau ditimpa.`
     );
   }
 
+  const targetId = baseExists ? buildBackDateReportId(payload.date) : baseId;
+  const docRef = doc(db, COLLECTION_NAME, targetId);
+  const finalPayload: DeliveryReportPayload = {
+    ...payload,
+    isBackDate: endOfMonth ? (hasExistingOnDate ? true : Boolean(payload.isBackDate)) : false,
+  };
+
   try {
     await setDoc(docRef, {
-      ...payload,
+      ...finalPayload,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -309,19 +320,22 @@ export async function updateDeliveryReportDate(
     return report.id;
   }
 
-  const targetId = buildSharedReportId(newDate);
-  const targetDocRef = doc(db, COLLECTION_NAME, targetId);
+  const baseId = buildSharedReportId(newDate);
+  const baseDocRef = doc(db, COLLECTION_NAME, baseId);
+  const endOfMonth = isEndOfMonthDate(newDate);
 
+  let baseConflict = false;
+  let dateConflict = false;
   try {
-    const [targetSnap, sameDateSnap] = await Promise.all([
-      getDoc(targetDocRef),
+    const [baseSnap, sameDateSnap] = await Promise.all([
+      getDoc(baseDocRef),
       getDocs(query(collection(db, COLLECTION_NAME), where('date', '==', newDate))),
     ]);
 
-    const conflictById = targetSnap.exists() && targetSnap.id !== report.id;
-    const conflictByDate = sameDateSnap.docs.some((d) => d.id !== report.id);
+    baseConflict = baseSnap.exists() && baseSnap.id !== report.id;
+    dateConflict = sameDateSnap.docs.some((d) => d.id !== report.id);
 
-    if (conflictById || conflictByDate) {
+    if (!endOfMonth && (baseConflict || dateConflict)) {
       throw new Error(
         `Laporan tanggal ${newDate} sudah ada. Pilih tanggal lain atau hapus laporan tanggal tersebut terlebih dahulu.`
       );
@@ -330,14 +344,25 @@ export async function updateDeliveryReportDate(
     if (error instanceof Error && error.message.includes('sudah ada')) {
       throw error;
     }
-    handleFirestoreError(error, OperationType.GET, `${COLLECTION_NAME}/${targetId}`);
+    handleFirestoreError(error, OperationType.GET, `${COLLECTION_NAME}/${baseId}`);
   }
+
+  const hasOtherOnTargetDate = baseConflict || dateConflict;
+  const nextIsBackDate = endOfMonth
+    ? hasOtherOnTargetDate
+      ? true
+      : Boolean(report.isBackDate)
+    : false;
+
+  const targetId = baseConflict ? buildBackDateReportId(newDate) : baseId;
+  const targetDocRef = doc(db, COLLECTION_NAME, targetId);
 
   if (targetId === report.id) {
     try {
       await updateDoc(doc(db, COLLECTION_NAME, report.id), {
         date: newDate,
         monthKey: newMonthKey,
+        isBackDate: nextIsBackDate,
         updatedAt: serverTimestamp(),
       });
       return report.id;
@@ -371,6 +396,7 @@ export async function updateDeliveryReportDate(
     mtdSmgTotal: report.mtdSmgTotal,
     mtdCombinedTotal: report.mtdCombinedTotal,
     notes: report.notes,
+    isBackDate: nextIsBackDate,
   });
 
   const batch = writeBatch(db);

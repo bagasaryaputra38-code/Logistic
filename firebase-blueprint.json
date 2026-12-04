@@ -122,6 +122,10 @@
           "description": "Catatan tambahan pengiriman harian.",
           "maxLength": 500
         },
+        "isBackDate": {
+          "type": "boolean",
+          "description": "Penanda apakah laporan merupakan inputan tambahan akhir bulan (BACK DATE)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

@@ -322,7 +322,39 @@ export function getDaysInMonth(monthKey: string): number {
   return new Date(year, month, 0).getDate();
 }
 
+export function isEndOfMonthDate(dateStr: string): boolean {
+  if (!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(dateStr)) {
+    return false;
+  }
+  const monthKey = dateStr.slice(0, 7);
+  const day = Number(dateStr.slice(8, 10));
+  return day === getDaysInMonth(monthKey);
+}
+
+export function compareReportsChronological(a: DeliveryReport, b: DeliveryReport): number {
+  const dateCmp = a.date.localeCompare(b.date);
+  if (dateCmp !== 0) return dateCmp;
+  const bdCmp = Number(Boolean(a.isBackDate)) - Number(Boolean(b.isBackDate));
+  if (bdCmp !== 0) return bdCmp;
+  const tsA = a.createdAtMs ?? a.updatedAtMs ?? 0;
+  const tsB = b.createdAtMs ?? b.updatedAtMs ?? 0;
+  if (tsA !== tsB) return tsA - tsB;
+  return a.id.localeCompare(b.id);
+}
+
+export function compareReportsNewestFirst(a: DeliveryReport, b: DeliveryReport): number {
+  const dateCmp = b.date.localeCompare(a.date);
+  if (dateCmp !== 0) return dateCmp;
+  const tsA = a.createdAtMs ?? a.updatedAtMs ?? 0;
+  const tsB = b.createdAtMs ?? b.updatedAtMs ?? 0;
+  if (tsB !== tsA) return tsB - tsA;
+  const bdCmp = Number(Boolean(b.isBackDate)) - Number(Boolean(a.isBackDate));
+  if (bdCmp !== 0) return bdCmp;
+  return b.id.localeCompare(a.id);
+}
+
 export interface MonthlyTargetPoint {
+  id: string;
   date: string;
   day: number;
   dailyTon: number;
@@ -332,6 +364,7 @@ export interface MonthlyTargetPoint {
   idealMtdTon: number;
   paceDiffTon: number;
   achievementPct: number;
+  isBackDate?: boolean;
 }
 
 export interface MonthlyTargetSummary {
@@ -346,6 +379,7 @@ export interface MonthlyTargetSummary {
   isTargetReached: boolean;
   latestDay: number;
   latestDate: string | null;
+  latestId: string | null;
   remainingDays: number;
   requiredDailyAvgTon: number;
   idealMtdAtLatestDay: number;
@@ -364,7 +398,7 @@ export function computeMonthlyTargetProgress(
 
   const monthReports = [...reports]
     .filter((r) => r.monthKey === monthKey && (!upToDate || r.date <= upToDate))
-    .sort((a, b) => a.date.localeCompare(b.date));
+    .sort(compareReportsChronological);
 
   const points: MonthlyTargetPoint[] = monthReports.map((r) => {
     const day = Number(r.date.slice(8, 10)) || 1;
@@ -379,6 +413,7 @@ export function computeMonthlyTargetProgress(
     const achievementPct = targetTon > 0 ? (mtdTon / targetTon) * 100 : 0;
 
     return {
+      id: r.id,
       date: r.date,
       day,
       dailyTon: daily.combined,
@@ -388,6 +423,7 @@ export function computeMonthlyTargetProgress(
       idealMtdTon,
       paceDiffTon,
       achievementPct,
+      isBackDate: Boolean(r.isBackDate),
     };
   });
 
@@ -419,6 +455,7 @@ export function computeMonthlyTargetProgress(
     isTargetReached,
     latestDay,
     latestDate: latestPoint ? latestPoint.date : null,
+    latestId: latestPoint ? latestPoint.id : null,
     remainingDays,
     requiredDailyAvgTon,
     idealMtdAtLatestDay,
@@ -450,7 +487,7 @@ export function generateWhatsAppReport(
   const othCombined = roundTon(r.mtdJktOthers + r.mtdSmgOthers);
 
   const lines = [
-    `Informasi delv hari ${formatIndonesianDate(r.date)}`,
+    `Informasi delv hari ${formatIndonesianDate(r.date)}${r.isBackDate ? ' (BACK DATE)' : ''}`,
     ``,
     `TODAY`,
     `Jkt : ${fmtWaNum(daily.jkt)} t`,
@@ -529,6 +566,10 @@ export function parseWhatsAppReport(raw: string): ParsedWaResult {
       data.date = `${year}-${monthNum}-${day}`;
       matchedFields++;
     }
+  }
+
+  if (/\(\s*back\s*date\s*\)/i.test(raw)) {
+    data.isBackDate = true;
   }
 
   const patterns: Array<[keyof DeliveryFormState, RegExp]> = [
@@ -617,10 +658,11 @@ export function exportReportsToCsv(reports: DeliveryReport[]): void {
     'MTD SMG Total (t)',
     'Total Delv JKT & SMG (t)',
     'Mode MTD',
+    'Tag',
     'Catatan',
   ];
 
-  const sorted = [...reports].sort((a, b) => a.date.localeCompare(b.date));
+  const sorted = [...reports].sort(compareReportsChronological);
   const rows = sorted.map((r) => {
     const daily = computeDailyTotals(r);
     const mtdCombined = roundTon(
@@ -655,6 +697,7 @@ export function exportReportsToCsv(reports: DeliveryReport[]): void {
       formatCsvDecimal(r.mtdSmgTotal),
       formatCsvDecimal(mtdCombined),
       r.mtdMode === 'auto' ? 'Otomatis' : 'Manual',
+      r.isBackDate ? 'BACK DATE' : '-',
       r.notes?.trim() || '-',
     ];
   });
@@ -663,7 +706,7 @@ export function exportReportsToCsv(reports: DeliveryReport[]): void {
 }
 
 export function exportReportsToXlsx(reports: DeliveryReport[]): void {
-  const sorted = [...reports].sort((a, b) => a.date.localeCompare(b.date));
+  const sorted = [...reports].sort(compareReportsChronological);
 
   const summaryHeaders = [
     'Tanggal',
@@ -675,6 +718,7 @@ export function exportReportsToXlsx(reports: DeliveryReport[]): void {
     'MTD SMG (t)',
     'Total MTD JKT & SMG (t)',
     'Mode MTD',
+    'Tag',
     'Catatan',
   ];
 
@@ -695,6 +739,7 @@ export function exportReportsToXlsx(reports: DeliveryReport[]): void {
       roundTon(r.mtdSmgTotal),
       mtdCombined,
       r.mtdMode === 'auto' ? 'Otomatis' : 'Manual',
+      r.isBackDate ? 'BACK DATE' : '-',
       r.notes?.trim() || '-',
     ];
   });
@@ -725,6 +770,7 @@ export function exportReportsToXlsx(reports: DeliveryReport[]): void {
     'MTD SMG Total (t)',
     'Total Delv JKT & SMG (t)',
     'Mode MTD',
+    'Tag',
     'Catatan',
   ];
 
@@ -761,6 +807,7 @@ export function exportReportsToXlsx(reports: DeliveryReport[]): void {
       roundTon(r.mtdSmgTotal),
       mtdCombined,
       r.mtdMode === 'auto' ? 'Otomatis' : 'Manual',
+      r.isBackDate ? 'BACK DATE' : '-',
       r.notes?.trim() || '-',
     ];
   });
@@ -770,13 +817,13 @@ export function exportReportsToXlsx(reports: DeliveryReport[]): void {
       sheetName: 'Ringkasan Harian',
       headers: summaryHeaders,
       rows: summaryRows,
-      textColumnIndices: [0, 1, 8, 9],
+      textColumnIndices: [0, 1, 8, 9, 10],
     },
     {
       sheetName: 'Detail Segmen',
       headers: detailHeaders,
       rows: detailRows,
-      textColumnIndices: [0, 1, 24, 25],
+      textColumnIndices: [0, 1, 24, 25, 26],
     },
   ]);
 }

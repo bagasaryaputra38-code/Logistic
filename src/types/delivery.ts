@@ -83,6 +83,7 @@ export interface DeliveryReportPayload {
   mtdSmgTotal: number;
   mtdCombinedTotal: number;
   notes: string;
+  isBackDate?: boolean;
 }
 
 export interface DeliveryReport extends DeliveryReportPayload {
@@ -117,6 +118,7 @@ export interface DeliveryFormState {
   mtdSmgTotal: number;
   mtdCombinedTotal: number;
   notes: string;
+  isBackDate?: boolean;
 }
 
 export const SURAT_JALAN_VENDORS = [

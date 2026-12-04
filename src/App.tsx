@@ -79,7 +79,11 @@ import {
   SuratJalanFormState,
   VALIDATION_LIMITS,
 } from './types/delivery';
-import { roundTon } from './utils/deliveryCalculations';
+import {
+  compareReportsNewestFirst,
+  isEndOfMonthDate,
+  roundTon,
+} from './utils/deliveryCalculations';
 
 type ActiveTab =
   | 'recap'
@@ -125,9 +129,7 @@ function MainApp() {
   const [syncRetryKey, setSyncRetryKey] = useState(0);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('recap');
-  const [selectedDate, setSelectedDate] = useState<string>(() =>
-    new Date().toISOString().slice(0, 10)
-  );
+  const [selectedReportId, setSelectedReportId] = useState<string>('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const seenReportTimestampsRef = useRef<Map<string, number> | null>(null);
@@ -161,7 +163,7 @@ function MainApp() {
           retryTimerRef.current = null;
         }
         setSyncRetryKey(0);
-        setSelectedDate(new Date().toISOString().slice(0, 10));
+        setSelectedReportId('');
         setActiveTab('recap');
       }
       setUser(firebaseUser);
@@ -293,9 +295,9 @@ function MainApp() {
 
         items.forEach((item) => {
           const ts = item.updatedAtMs ?? item.createdAtMs ?? 0;
-          nextMap.set(item.date, ts);
+          nextMap.set(item.id, ts);
           if (prevMap !== null) {
-            const prevTs = prevMap.get(item.date);
+            const prevTs = prevMap.get(item.id);
             if (prevTs === undefined || ts > prevTs) {
               if (
                 !freshlyUpdatedItem ||
@@ -313,10 +315,10 @@ function MainApp() {
 
         if (items.length > 0) {
           if (freshlyUpdatedItem) {
-            setSelectedDate((freshlyUpdatedItem as DeliveryReport).date);
+            setSelectedReportId((freshlyUpdatedItem as DeliveryReport).id);
           } else {
-            setSelectedDate((prev) =>
-              items.some((r) => r.date === prev) ? prev : items[0].date
+            setSelectedReportId((prev) =>
+              items.some((r) => r.id === prev) ? prev : items[0].id
             );
           }
         }
@@ -409,8 +411,8 @@ function MainApp() {
 
   const selectedReport = useMemo(() => {
     if (reports.length === 0) return null;
-    return reports.find((r) => r.date === selectedDate) ?? reports[0];
-  }, [reports, selectedDate]);
+    return reports.find((r) => r.id === selectedReportId) ?? reports[0];
+  }, [reports, selectedReportId]);
 
   const pendingOtpCount = useMemo(
     () => allOtpRequests.filter((r) => r.status === 'pending').length,
@@ -427,7 +429,7 @@ function MainApp() {
 
   const handleSignOut = async () => {
     await signOut(auth);
-    setSelectedDate(new Date().toISOString().slice(0, 10));
+    setSelectedReportId('');
     setActiveTab('recap');
     showToast('Anda telah keluar dari akun.');
   };
@@ -435,17 +437,33 @@ function MainApp() {
   const handleSaveReport = async (form: DeliveryFormState) => {
     setIsSaving(true);
     try {
+      const endOfMonth = isEndOfMonthDate(form.date);
+      const hasExistingForDate = reports.some((r) => r.date === form.date);
+      const isBackDateTag = endOfMonth && (hasExistingForDate || Boolean(form.isBackDate));
+
       if (user) {
-        await saveDeliveryReport(user.uid, form);
-        showToast(`Laporan final tanggal ${form.date} tersimpan ke Cloud.`);
+        const savedId = await saveDeliveryReport(user.uid, {
+          ...form,
+          isBackDate: isBackDateTag,
+        });
+        setSelectedReportId(savedId);
+        showToast(
+          `Laporan final tanggal ${form.date}${isBackDateTag ? ' (BACK DATE)' : ''} tersimpan ke Cloud.`
+        );
       } else {
-        if (localReports.some((r) => r.date === form.date)) {
+        if (!endOfMonth && localReports.some((r) => r.date === form.date)) {
           throw new Error(
             `Laporan tanggal ${form.date} sudah bersifat final dan tidak dapat diedit atau ditimpa.`
           );
         }
+        const nowMs = Date.now();
+        const existingLocalCount = localReports.filter((r) => r.date === form.date).length;
+        const newId =
+          existingLocalCount > 0
+            ? `local_${form.date}_bd_${nowMs}`
+            : `local_${form.date}`;
         const newLocal: DeliveryReport = {
-          id: `local_${form.date}`,
+          id: newId,
           ownerId: 'local',
           date: form.date,
           monthKey: form.date.slice(0, 7),
@@ -472,14 +490,19 @@ function MainApp() {
           mtdSmgTotal: roundTon(form.mtdSmgTotal),
           mtdCombinedTotal: roundTon(form.mtdCombinedTotal),
           notes: form.notes,
+          isBackDate: isBackDateTag,
+          createdAtMs: nowMs,
+          updatedAtMs: nowMs,
           isSample: true,
         };
         setLocalReports((prev) =>
-          [newLocal, ...prev].sort((a, b) => b.date.localeCompare(a.date))
+          [newLocal, ...prev].sort(compareReportsNewestFirst)
         );
-        showToast(`Laporan final tanggal ${form.date} disimpan di mode pratinjau.`);
+        setSelectedReportId(newId);
+        showToast(
+          `Laporan final tanggal ${form.date}${isBackDateTag ? ' (BACK DATE)' : ''} disimpan di mode pratinjau.`
+        );
       }
-      setSelectedDate(form.date);
       setActiveTab('recap');
     } finally {
       setIsSaving(false);
@@ -508,29 +531,41 @@ function MainApp() {
     }
     if (newDate === report.date) return;
 
-    if (reports.some((r) => r.id !== report.id && r.date === newDate)) {
+    const endOfMonth = isEndOfMonthDate(newDate);
+    const otherOnTarget = reports.filter((r) => r.id !== report.id && r.date === newDate);
+
+    if (!endOfMonth && otherOnTarget.length > 0) {
       throw new Error(
         `Laporan tanggal ${newDate} sudah ada. Pilih tanggal lain atau hapus laporan tanggal tersebut terlebih dahulu.`
       );
     }
 
     if (user && !report.isSample) {
-      await updateDeliveryReportDate(user.uid, report, newDate);
-      setSelectedDate(newDate);
+      const updatedId = await updateDeliveryReportDate(user.uid, report, newDate);
+      setSelectedReportId(updatedId);
       showToast(`Tanggal data delivery diubah menjadi ${newDate}.`);
     } else {
+      const nextIsBackDate = endOfMonth
+        ? otherOnTarget.length > 0
+          ? true
+          : Boolean(report.isBackDate)
+        : false;
+      const newLocalId =
+        otherOnTarget.length > 0 ? `local_${newDate}_bd_${Date.now()}` : `local_${newDate}`;
       const updatedLocal: DeliveryReport = {
         ...report,
-        id: `local_${newDate}`,
+        id: newLocalId,
         date: newDate,
         monthKey: newDate.slice(0, 7),
+        isBackDate: nextIsBackDate,
+        updatedAtMs: Date.now(),
       };
       setLocalReports((prev) =>
-        [updatedLocal, ...prev.filter((item) => item.id !== report.id)].sort((a, b) =>
-          b.date.localeCompare(a.date)
+        [updatedLocal, ...prev.filter((item) => item.id !== report.id)].sort(
+          compareReportsNewestFirst
         )
       );
-      setSelectedDate(newDate);
+      setSelectedReportId(newLocalId);
       showToast(`Tanggal data delivery diubah menjadi ${newDate} di mode pratinjau.`);
     }
   };
@@ -1110,7 +1145,7 @@ function MainApp() {
             <RecapView
               reports={reports}
               selectedReport={selectedReport}
-              onSelectDate={(date) => setSelectedDate(date)}
+              onSelectReport={(reportId) => setSelectedReportId(reportId)}
               onNewReport={openNewInput}
               isLoading={isLoadingData}
               isAdmin={isAdmin}
@@ -1133,8 +1168,8 @@ function MainApp() {
           {activeTab === 'history' && (
             <HistoryView
               reports={reports}
-              onViewReport={(date) => {
-                setSelectedDate(date);
+              onViewReport={(reportId) => {
+                setSelectedReportId(reportId);
                 setActiveTab('recap');
               }}
               onNewReport={openNewInput}

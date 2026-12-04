@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { DeliveryReport, MONTHLY_TARGET_TON, VALIDATION_LIMITS } from '../types/delivery';
 import {
+  compareReportsNewestFirst,
   computeDailyTotals,
   computeSegmentRows,
   formatIndonesianDate,
@@ -24,6 +25,7 @@ import {
   formatNumber,
   generateWhatsAppReport,
   getMtdVariance,
+  isEndOfMonthDate,
   roundTon,
 } from '../utils/deliveryCalculations';
 import { MonthlyTargetChart } from './MonthlyTargetChart';
@@ -31,7 +33,7 @@ import { MonthlyTargetChart } from './MonthlyTargetChart';
 interface RecapViewProps {
   reports: DeliveryReport[];
   selectedReport: DeliveryReport | null;
-  onSelectDate: (date: string) => void;
+  onSelectReport: (reportId: string) => void;
   onNewReport: () => void;
   isLoading: boolean;
   isAdmin?: boolean;
@@ -42,7 +44,7 @@ interface RecapViewProps {
 export const RecapView: React.FC<RecapViewProps> = ({
   reports,
   selectedReport,
-  onSelectDate,
+  onSelectReport,
   onNewReport,
   isLoading,
   isAdmin = false,
@@ -63,11 +65,18 @@ export const RecapView: React.FC<RecapViewProps> = ({
   const canDelete = Boolean(isAdmin && onDeleteReport);
   const canEditDate = Boolean(isAdmin && onEditReportDate);
 
-  const dateConflictReport = useMemo(() => {
-    if (!selectedReport || !VALIDATION_LIMITS.DATE_REGEX.test(newDateInput)) return null;
-    if (newDateInput === selectedReport.date) return null;
-    return reports.find((r) => r.id !== selectedReport.id && r.date === newDateInput) ?? null;
+  const targetDateEndOfMonth = useMemo(
+    () => (VALIDATION_LIMITS.DATE_REGEX.test(newDateInput) ? isEndOfMonthDate(newDateInput) : false),
+    [newDateInput]
+  );
+
+  const otherReportsOnNewDate = useMemo(() => {
+    if (!selectedReport || !VALIDATION_LIMITS.DATE_REGEX.test(newDateInput)) return [];
+    if (newDateInput === selectedReport.date) return [];
+    return reports.filter((r) => r.id !== selectedReport.id && r.date === newDateInput);
   }, [selectedReport, newDateInput, reports]);
+
+  const dateConflictReport = !targetDateEndOfMonth ? (otherReportsOnNewDate[0] ?? null) : null;
 
   const handleConfirmDelete = async () => {
     if (!selectedReport || !onDeleteReport) return;
@@ -114,13 +123,13 @@ export const RecapView: React.FC<RecapViewProps> = ({
   };
 
   const sortedReports = useMemo(
-    () => [...reports].sort((a, b) => b.date.localeCompare(a.date)),
+    () => [...reports].sort(compareReportsNewestFirst),
     [reports]
   );
 
   const currentIndex = useMemo(() => {
     if (!selectedReport) return -1;
-    return sortedReports.findIndex((r) => r.date === selectedReport.date);
+    return sortedReports.findIndex((r) => r.id === selectedReport.id);
   }, [sortedReports, selectedReport]);
 
   const prevOlderReport =
@@ -225,6 +234,14 @@ export const RecapView: React.FC<RecapViewProps> = ({
               <Lock className="w-3 h-3 text-slate-500" />
               Data Final
             </span>
+            {selectedReport.isBackDate && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-[11px] font-bold text-amber-900">
+                  (BACK DATE)
+                </span>
+              </>
+            )}
             {selectedReport.isSample && (
               <>
                 <span aria-hidden="true">·</span>
@@ -232,9 +249,16 @@ export const RecapView: React.FC<RecapViewProps> = ({
               </>
             )}
           </div>
-          <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-            {formatIndonesianDate(selectedReport.date)}
-          </h2>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+              {formatIndonesianDate(selectedReport.date)}
+            </h2>
+            {selectedReport.isBackDate && (
+              <span className="px-2.5 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-xs font-bold text-amber-900">
+                (BACK DATE)
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 no-print">
@@ -242,7 +266,7 @@ export const RecapView: React.FC<RecapViewProps> = ({
             <button
               type="button"
               disabled={!prevOlderReport}
-              onClick={() => prevOlderReport && onSelectDate(prevOlderReport.date)}
+              onClick={() => prevOlderReport && onSelectReport(prevOlderReport.id)}
               title="Hari sebelumnya"
               className="p-2 text-slate-600 hover:text-slate-900 disabled:opacity-35 disabled:cursor-not-allowed rounded-md hover:bg-white transition-colors cursor-pointer"
             >
@@ -250,20 +274,21 @@ export const RecapView: React.FC<RecapViewProps> = ({
             </button>
             <select
               aria-label="Pilih tanggal laporan"
-              value={selectedReport.date}
-              onChange={(e) => onSelectDate(e.target.value)}
+              value={selectedReport.id}
+              onChange={(e) => onSelectReport(e.target.value)}
               className="bg-transparent text-xs sm:text-sm font-medium text-slate-800 px-2 py-1.5 focus:outline-none cursor-pointer"
             >
               {sortedReports.map((r) => (
-                <option key={r.id} value={r.date}>
+                <option key={r.id} value={r.id}>
                   {formatIndonesianShortDate(r.date)} ({r.date})
+                  {r.isBackDate ? ' — (BACK DATE)' : ''}
                 </option>
               ))}
             </select>
             <button
               type="button"
               disabled={!nextNewerReport}
-              onClick={() => nextNewerReport && onSelectDate(nextNewerReport.date)}
+              onClick={() => nextNewerReport && onSelectReport(nextNewerReport.id)}
               title="Hari berikutnya"
               className="p-2 text-slate-600 hover:text-slate-900 disabled:opacity-35 disabled:cursor-not-allowed rounded-md hover:bg-white transition-colors cursor-pointer"
             >
@@ -395,7 +420,8 @@ export const RecapView: React.FC<RecapViewProps> = ({
         monthKey={selectedReport.monthKey}
         upToDate={selectedReport.date}
         highlightDate={selectedReport.date}
-        onSelectDate={onSelectDate}
+        highlightReportId={selectedReport.id}
+        onSelectReport={onSelectReport}
       />
 
       {/* Main Rekapitulasi Otomatis Table */}
@@ -666,6 +692,7 @@ export const RecapView: React.FC<RecapViewProps> = ({
                 <span className="text-slate-500">Tanggal Laporan</span>
                 <span className="font-semibold text-slate-900">
                   {formatIndonesianDate(selectedReport.date)} ({selectedReport.date})
+                  {selectedReport.isBackDate ? ' (BACK DATE)' : ''}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
@@ -757,6 +784,7 @@ export const RecapView: React.FC<RecapViewProps> = ({
                 <span className="text-slate-500">Tanggal Saat Ini</span>
                 <span className="font-semibold text-slate-900">
                   {formatIndonesianDate(selectedReport.date)} ({selectedReport.date})
+                  {selectedReport.isBackDate ? ' (BACK DATE)' : ''}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
@@ -789,6 +817,14 @@ export const RecapView: React.FC<RecapViewProps> = ({
                 </p>
               )}
             </div>
+
+            {targetDateEndOfMonth && otherReportsOnNewDate.length > 0 && (
+              <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                Tanggal akhir bulan {newDateInput} sudah memiliki {otherReportsOnNewDate.length}{' '}
+                laporan. Memindahkan data ke tanggal ini akan memberinya tag{' '}
+                <strong>(BACK DATE)</strong>.
+              </div>
+            )}
 
             {dateConflictReport && (
               <div className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-lg px-3 py-2">

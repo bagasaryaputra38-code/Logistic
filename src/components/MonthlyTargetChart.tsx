@@ -13,7 +13,9 @@ interface MonthlyTargetChartProps {
   monthKey: string;
   upToDate?: string;
   highlightDate?: string;
+  highlightReportId?: string;
   onSelectDate?: (date: string) => void;
+  onSelectReport?: (reportId: string) => void;
 }
 
 const CHART_WIDTH = 920;
@@ -30,9 +32,11 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
   monthKey,
   upToDate,
   highlightDate,
+  highlightReportId,
   onSelectDate,
+  onSelectReport,
 }) => {
-  const [hoveredDate, setHoveredDate] = useState<string | null>(null);
+  const [hoveredPointId, setHoveredPointId] = useState<string | null>(null);
 
   const summary = useMemo(
     () => computeMonthlyTargetProgress(reports, monthKey, upToDate, MONTHLY_TARGET_TON),
@@ -74,12 +78,28 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
 
   const activePoint: MonthlyTargetPoint | null = useMemo(() => {
     if (summary.points.length === 0) return null;
-    const targetDate = hoveredDate ?? highlightDate ?? summary.latestDate;
-    return (
-      summary.points.find((p) => p.date === targetDate) ??
-      summary.points[summary.points.length - 1]
-    );
-  }, [summary.points, hoveredDate, highlightDate, summary.latestDate]);
+    if (hoveredPointId) {
+      const byHover = summary.points.find((p) => p.id === hoveredPointId);
+      if (byHover) return byHover;
+    }
+    if (highlightReportId) {
+      const byId = summary.points.find((p) => p.id === highlightReportId);
+      if (byId) return byId;
+    }
+    if (highlightDate) {
+      const byDate = summary.points.find((p) => p.date === highlightDate);
+      if (byDate) return byDate;
+    }
+    return summary.points[summary.points.length - 1];
+  }, [summary.points, hoveredPointId, highlightReportId, highlightDate]);
+
+  const dayCounts = useMemo(() => {
+    const counts = new Map<number, number>();
+    summary.points.forEach((p) => {
+      counts.set(p.day, (counts.get(p.day) ?? 0) + 1);
+    });
+    return counts;
+  }, [summary.points]);
 
   // Build full cumulative trajectory starting from origin (day 0, 0 t) so even 1 point draws a clear progression line & area
   const trajectoryCoords = useMemo(() => {
@@ -277,7 +297,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
               aria-label={`Grafik pencapaian harian menuju target ${formatNumber(
                 summary.targetTon
               )} ton`}
-              onMouseLeave={() => setHoveredDate(null)}
+              onMouseLeave={() => setHoveredPointId(null)}
             >
               <defs>
                 <linearGradient id={`mtdFill-${monthKey}`} x1="0" y1="0" x2="0" y2="1">
@@ -478,37 +498,49 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
               {summary.points.map((p) => {
                 const cx = getX(p.day);
                 const cy = getY(p.mtdTon);
-                const isSelected = activePoint?.date === p.date;
+                const isSelected = activePoint?.id === p.id;
+                const hasMultipleOnDay = (dayCounts.get(p.day) ?? 0) > 1;
+                const accentColor = p.isBackDate ? '#d97706' : '#1d4ed8';
 
                 return (
                   <g
-                    key={p.date}
-                    className={onSelectDate ? 'cursor-pointer' : undefined}
-                    onMouseEnter={() => setHoveredDate(p.date)}
-                    onClick={() => onSelectDate?.(p.date)}
+                    key={p.id}
+                    className={onSelectReport || onSelectDate ? 'cursor-pointer' : undefined}
+                    onMouseEnter={() => setHoveredPointId(p.id)}
+                    onClick={() => {
+                      if (onSelectReport) {
+                        onSelectReport(p.id);
+                      } else {
+                        onSelectDate?.(p.date);
+                      }
+                    }}
                   >
-                    <rect
-                      x={cx - 18}
-                      y={PAD_TOP}
-                      width={36}
-                      height={PLOT_H}
-                      fill="transparent"
-                    />
+                    {hasMultipleOnDay ? (
+                      <circle cx={cx} cy={cy} r={18} fill="transparent" />
+                    ) : (
+                      <rect
+                        x={cx - 18}
+                        y={PAD_TOP}
+                        width={36}
+                        height={PLOT_H}
+                        fill="transparent"
+                      />
+                    )}
                     {isSelected && (
                       <circle
                         cx={cx}
                         cy={cy}
                         r={11}
-                        fill="#1d4ed8"
-                        fillOpacity={0.14}
+                        fill={accentColor}
+                        fillOpacity={0.16}
                       />
                     )}
                     <circle
                       cx={cx}
                       cy={cy}
                       r={isSelected ? 6.5 : 5}
-                      fill={isSelected ? '#1d4ed8' : '#ffffff'}
-                      stroke="#1d4ed8"
+                      fill={isSelected ? accentColor : '#ffffff'}
+                      stroke={accentColor}
                       strokeWidth={2.5}
                     />
                   </g>
@@ -519,8 +551,8 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
               {activePoint && (() => {
                 const cx = getX(activePoint.day);
                 const cy = getY(activePoint.mtdTon);
-                const boxW = 204;
-                const boxH = 58;
+                const boxW = 220;
+                const boxH = activePoint.isBackDate ? 72 : 58;
                 const placeLeft = cx + boxW + 18 > CHART_WIDTH - PAD_RIGHT;
                 const boxX = placeLeft ? Math.max(cx - boxW - 14, PAD_LEFT + 4) : cx + 14;
                 const boxY = Math.min(Math.max(cy - boxH / 2, PAD_TOP + 6), PAD_TOP + PLOT_H - boxH - 6);
@@ -561,6 +593,17 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                     >
                       Harian: +{formatNumber(activePoint.dailyTon)} t
                     </text>
+                    {activePoint.isBackDate && (
+                      <text
+                        x={boxX + 12}
+                        y={boxY + 66}
+                        fontSize="11"
+                        fontWeight="700"
+                        className="fill-amber-300 font-mono"
+                      >
+                        Tag: (BACK DATE)
+                      </text>
+                    )}
                   </g>
                 );
               })()}
@@ -576,6 +619,11 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                 <span className="font-semibold text-slate-900">
                   {formatIndonesianShortDate(activePoint.date)}
                 </span>
+                {activePoint.isBackDate && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-[10px] font-bold text-amber-900">
+                    (BACK DATE)
+                  </span>
+                )}
                 <span aria-hidden="true" className="text-slate-300">
                   ·
                 </span>
