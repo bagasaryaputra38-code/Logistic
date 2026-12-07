@@ -114,6 +114,7 @@ service cloud.firestore {
         v == 'Peta Patria' ||
         v == 'Sejahtera Pelita Mitra (SPM)' ||
         v == 'Trikusuma Jaya Perkasa (TJP)' ||
+        v == 'Konsinyasi' ||
         v == 'Lainnya'
       );
     }

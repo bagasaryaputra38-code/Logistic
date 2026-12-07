@@ -208,7 +208,7 @@ export function parsePastedSuratJalanText(
       // Otherwise if multiple short DO/SJ tokens exist on the row (e.g. copied 3-col form), push each valid token
       const nonVendorCells = candidateCells.filter(
         (c) =>
-          !/^(nur jaya|saudara makmur|adil jaya|satya ragam \(sr\)|peta patria|sejahtera pelita mitra \(spm\)|trikusuma jaya perkasa \(tjp\)|lainnya)$/i.test(
+          !/^(nur jaya|saudara makmur|adil jaya|satya ragam \(sr\)|peta patria|sejahtera pelita mitra \(spm\)|trikusuma jaya perkasa \(tjp\)|konsinyasi|lainnya)$/i.test(
             c
           )
       );

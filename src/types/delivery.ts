@@ -129,6 +129,7 @@ export const SURAT_JALAN_VENDORS = [
   'Peta Patria',
   'Sejahtera Pelita Mitra (SPM)',
   'Trikusuma Jaya Perkasa (TJP)',
+  'Konsinyasi',
   'Lainnya',
 ] as const;
 
