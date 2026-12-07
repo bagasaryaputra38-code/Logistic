@@ -35,6 +35,7 @@ import {
 import {
   formatIndonesianDate,
   formatIndonesianShortDate,
+  parseDateParts,
 } from '../utils/deliveryCalculations';
 
 interface TandaTerimaSjViewProps {
@@ -48,12 +49,38 @@ interface TandaTerimaSjViewProps {
 const DEFAULT_ROW_COUNT = 8;
 const DEFAULT_SLOT_COUNT = DEFAULT_ROW_COUNT * 3; // 24 slots
 
-function getLocalDateYYYYMMDD(): string {
-  const now = new Date();
-  const yyyy = now.getFullYear();
-  const mm = String(now.getMonth() + 1).padStart(2, '0');
-  const dd = String(now.getDate()).padStart(2, '0');
+function formatDateObjYYYYMMDD(dt: Date): string {
+  const yyyy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getDate()).padStart(2, '0');
   return `${yyyy}-${mm}-${dd}`;
+}
+
+function getLocalDateYYYYMMDD(): string {
+  return formatDateObjYYYYMMDD(new Date());
+}
+
+function getDefaultTandaTerimaDateYYYYMMDD(): string {
+  const dt = new Date();
+  dt.setDate(dt.getDate() + 1);
+  if (dt.getDay() === 6) {
+    dt.setDate(dt.getDate() + 2);
+  } else if (dt.getDay() === 0) {
+    dt.setDate(dt.getDate() + 1);
+  }
+  return formatDateObjYYYYMMDD(dt);
+}
+
+function skipSaturdayToMonday(dateStr: string): { date: string; shiftedFromSaturday: boolean } {
+  if (!VALIDATION_LIMITS.DATE_REGEX.test(dateStr)) {
+    return { date: dateStr, shiftedFromSaturday: false };
+  }
+  const dt = parseDateParts(dateStr);
+  if (dt.getDay() === 6) {
+    dt.setDate(dt.getDate() + 2);
+    return { date: formatDateObjYYYYMMDD(dt), shiftedFromSaturday: true };
+  }
+  return { date: dateStr, shiftedFromSaturday: false };
 }
 
 function padSlotsToRows(items: string[], minRows = DEFAULT_ROW_COUNT): string[] {
@@ -74,7 +101,7 @@ const ArgoManunggalLogo: React.FC = () => (
   <div className="inline-flex items-center gap-1.5 select-none">
     <svg
       viewBox="0 0 64 56"
-      className="w-11 h-10 shrink-0"
+      className="w-11 h-10 sm:w-12 sm:h-11 shrink-0"
       aria-hidden="true"
     >
       <path
@@ -103,7 +130,7 @@ const ArgoManunggalLogo: React.FC = () => (
         fill="#162b5b"
       />
     </svg>
-    <div className="text-[10px] leading-[1.12] font-bold tracking-tight text-[#162b5b] text-left">
+    <div className="text-[10px] sm:text-[11px] leading-[1.12] font-bold tracking-tight text-[#162b5b] text-left">
       <div>ARGO</div>
       <div>MANUNGGAL</div>
       <div>GROUP</div>
@@ -119,8 +146,10 @@ export const TandaTerimaSjView: React.FC<TandaTerimaSjViewProps> = ({
   isLoading,
 }) => {
   const todayStr = getLocalDateYYYYMMDD();
+  const defaultFormDateStr = getDefaultTandaTerimaDateYYYYMMDD();
 
-  const [tanggal, setTanggal] = useState<string>(todayStr);
+  const [tanggal, setTanggal] = useState<string>(defaultFormDateStr);
+  const [dateSkipNote, setDateSkipNote] = useState<string | null>(null);
   const [slots, setSlots] = useState<string[]>(() => new Array<string>(DEFAULT_SLOT_COUNT).fill(''));
   const [yangMenyerahkan, setYangMenyerahkan] = useState<string>('');
   const [security, setSecurity] = useState<string>('');
@@ -258,7 +287,13 @@ export const TandaTerimaSjView: React.FC<TandaTerimaSjViewProps> = ({
     setStatusMsg(null);
 
     if (applyDateFromPaste && detectedDate && VALIDATION_LIMITS.DATE_REGEX.test(detectedDate)) {
-      setTanggal(detectedDate);
+      const normalizedDate = skipSaturdayToMonday(detectedDate);
+      setTanggal(normalizedDate.date);
+      setDateSkipNote(
+        normalizedDate.shiftedFromSaturday
+          ? `Hari Sabtu dari teks dilewati, diganti ke ${formatIndonesianDate(normalizedDate.date)}.`
+          : null
+      );
     }
 
     if (mode === 'replace') {
@@ -496,7 +531,8 @@ export const TandaTerimaSjView: React.FC<TandaTerimaSjViewProps> = ({
 
   const handleCancelEdit = () => {
     setEditingEntry(null);
-    setTanggal(todayStr);
+    setTanggal(defaultFormDateStr);
+    setDateSkipNote(null);
     setYangMenyerahkan('');
     setSecurity('');
     setMessengerDriver('');
@@ -599,35 +635,46 @@ export const TandaTerimaSjView: React.FC<TandaTerimaSjViewProps> = ({
 
           <form onSubmit={handleSubmit} className="p-5 space-y-5">
             {/* Tanggal & Jumlah SJ Summary */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="ttsj-tanggal"
-                  className="block text-xs font-semibold text-slate-700"
-                >
-                  Hari, Tanggal
-                </label>
-                <input
-                  id="ttsj-tanggal"
-                  type="date"
-                  required
-                  value={tanggal}
-                  onChange={(e) => {
-                    setPreviewEntry(null);
-                    setTanggal(e.target.value);
-                  }}
-                  className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
-                />
-              </div>
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="ttsj-tanggal"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Hari, Tanggal
+                  </label>
+                  <input
+                    id="ttsj-tanggal"
+                    type="date"
+                    required
+                    value={tanggal}
+                    onChange={(e) => {
+                      setPreviewEntry(null);
+                      const next = skipSaturdayToMonday(e.target.value);
+                      setTanggal(next.date);
+                      setDateSkipNote(
+                        next.shiftedFromSaturday
+                          ? `Hari Sabtu dilewati, otomatis diganti ke ${formatIndonesianDate(next.date)}.`
+                          : null
+                      );
+                    }}
+                    className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
 
-              <div className="h-10 px-3.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
-                <span className="text-slate-600 truncate">
-                  {formatIndonesianDate(tanggal)}
-                </span>
-                <span className="font-bold font-mono tabular-nums text-blue-700 shrink-0 ml-2">
-                  {currentItems.length} SJ
-                </span>
+                <div className="h-10 px-3.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
+                  <span className="text-slate-600 truncate">
+                    {formatIndonesianDate(tanggal)}
+                  </span>
+                  <span className="font-bold font-mono tabular-nums text-blue-700 shrink-0 ml-2">
+                    {currentItems.length} SJ
+                  </span>
+                </div>
               </div>
+              <p className="text-[11px] text-slate-500">
+                {dateSkipNote || 'Otomatis H+1 dari hari ini · Hari Sabtu dilewati dan diganti ke hari Senin.'}
+              </p>
             </div>
 
             {/* FITUR PASTE TEKS LANGSUNG */}
@@ -1122,14 +1169,14 @@ export const TandaTerimaSjView: React.FC<TandaTerimaSjViewProps> = ({
             className="tanda-terima-sj-sheet bg-white border border-slate-200 rounded-xl p-5 sm:p-8 text-black font-sans print-container"
           >
             {/* Header matching Dashboard Terpusat.pdf */}
-            <div className="grid grid-cols-[120px_1fr_120px] sm:grid-cols-[150px_1fr_150px] items-center gap-2 pb-3 border-b-2 border-black">
+            <div className="grid grid-cols-[128px_1fr_128px] sm:grid-cols-[164px_1fr_164px] print:grid-cols-[175px_1fr_175px] items-center gap-2 pb-3 border-b-2 border-black">
               {/* Left: FUMIRA Logo */}
               <div className="flex items-center justify-start">
-                <div className="h-10 sm:h-12 w-28 sm:w-36 overflow-hidden flex items-center justify-start">
+                <div className="h-10 sm:h-12 print:h-12 w-32 sm:w-40 print:w-44 overflow-hidden flex items-center justify-start">
                   <img
                     src="/assets/aistudio/Gemini_Generated_Image_ilz0ujilz0ujilz0_fcf80d9d.jfif"
                     alt="FUMIRA"
-                    className="w-full h-full object-contain object-left"
+                    className="w-full h-full object-cover object-center scale-[1.12]"
                   />
                 </div>
               </div>
