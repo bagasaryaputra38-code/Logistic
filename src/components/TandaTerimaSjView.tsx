@@ -926,7 +926,7 @@ export const TandaTerimaSjView: React.FC<TandaTerimaSjViewProps> = ({
                   >
                     <div className="grid grid-cols-[34px_1fr] bg-slate-100 border-b border-slate-200 text-[11px] font-semibold text-slate-700">
                       <div className="py-1.5 text-center border-r border-slate-200">No</div>
-                      <div className="py-1.5 px-2 truncate">Surat Jalan</div>
+                      <div className="py-1.5 px-2 text-center truncate">Surat Jalan</div>
                     </div>
                     <div className="divide-y divide-slate-200">
                       {Array.from({ length: formRowsPerCol }).map((_, rowIdx) => {
@@ -949,7 +949,7 @@ export const TandaTerimaSjView: React.FC<TandaTerimaSjViewProps> = ({
                               onChange={(e) => handleSlotChange(slotIdx, e.target.value)}
                               onPaste={(e) => handleSlotPaste(slotIdx, e)}
                               onKeyDown={(e) => handleSlotKeyDown(slotIdx, e)}
-                              className="w-full h-8 px-2 text-xs font-mono text-slate-900 placeholder:text-slate-300 focus:bg-blue-50/40 focus:outline-none"
+                              className="w-full h-8 px-2 text-center text-xs font-mono text-slate-900 placeholder:text-slate-300 focus:bg-blue-50/40 focus:outline-none"
                             />
                           </div>
                         );
@@ -1246,7 +1246,7 @@ export const TandaTerimaSjView: React.FC<TandaTerimaSjViewProps> = ({
                         <td className="border border-black h-7 px-1 text-center font-bold tabular-nums">
                           {idx1 + 1}
                         </td>
-                        <td className="border border-black h-7 px-2 font-mono text-[11px] sm:text-xs break-all">
+                        <td className="border border-black h-7 px-2 text-center font-mono text-[11px] sm:text-xs break-all">
                           {val1}
                         </td>
 
@@ -1254,7 +1254,7 @@ export const TandaTerimaSjView: React.FC<TandaTerimaSjViewProps> = ({
                         <td className="border border-black h-7 px-1 text-center font-bold tabular-nums">
                           {showNo2 ? idx2 + 1 : ''}
                         </td>
-                        <td className="border border-black h-7 px-2 font-mono text-[11px] sm:text-xs break-all">
+                        <td className="border border-black h-7 px-2 text-center font-mono text-[11px] sm:text-xs break-all">
                           {val2}
                         </td>
 
@@ -1262,7 +1262,7 @@ export const TandaTerimaSjView: React.FC<TandaTerimaSjViewProps> = ({
                         <td className="border border-black h-7 px-1 text-center font-bold tabular-nums">
                           {showNo3 ? idx3 + 1 : ''}
                         </td>
-                        <td className="border border-black h-7 px-2 font-mono text-[11px] sm:text-xs break-all">
+                        <td className="border border-black h-7 px-2 text-center font-mono text-[11px] sm:text-xs break-all">
                           {val3}
                         </td>
                       </tr>
@@ -1430,15 +1430,15 @@ export const TandaTerimaSjView: React.FC<TandaTerimaSjViewProps> = ({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full text-center border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 whitespace-nowrap">
                   <th className="py-3 px-4 text-center">No</th>
-                  <th className="py-3 px-4">Hari, Tanggal</th>
+                  <th className="py-3 px-4 text-center">Hari, Tanggal</th>
                   <th className="py-3 px-4 text-center">Jml SJ</th>
-                  <th className="py-3 px-4">Daftar Surat Jalan</th>
-                  <th className="py-3 px-4">Penandatangan / Catatan</th>
-                  <th className="py-3 px-4 text-right">Aksi</th>
+                  <th className="py-3 px-4 text-center">Daftar Surat Jalan</th>
+                  <th className="py-3 px-4 text-center">Penandatangan / Catatan</th>
+                  <th className="py-3 px-4 text-center">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-sm">
@@ -1467,7 +1467,7 @@ export const TandaTerimaSjView: React.FC<TandaTerimaSjViewProps> = ({
                       <td className="py-3 px-4 text-center font-mono font-bold tabular-nums text-slate-900 whitespace-nowrap">
                         {item.no}
                       </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-4 text-center whitespace-nowrap">
                         <div className="font-medium text-slate-900">
                           {formatIndonesianDate(item.tanggal)}
                         </div>
@@ -1478,8 +1478,8 @@ export const TandaTerimaSjView: React.FC<TandaTerimaSjViewProps> = ({
                       <td className="py-3 px-4 text-center font-mono font-bold tabular-nums text-blue-700 whitespace-nowrap">
                         {item.itemCount}
                       </td>
-                      <td className="py-3 px-4 min-w-[240px] max-w-md">
-                        <div className="flex flex-wrap gap-1">
+                      <td className="py-3 px-4 text-center min-w-[240px] max-w-md">
+                        <div className="flex flex-wrap justify-center gap-1">
                           {previewItems.map((sj, idx) => (
                             <span
                               key={`${item.id}-${idx}`}
@@ -1495,7 +1495,7 @@ export const TandaTerimaSjView: React.FC<TandaTerimaSjViewProps> = ({
                           )}
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-600 min-w-[160px] max-w-xs">
+                      <td className="py-3 px-4 text-center text-xs text-slate-600 min-w-[160px] max-w-xs">
                         {signerSummary && <div className="text-slate-700">{signerSummary}</div>}
                         {item.catatan && (
                           <div className="text-slate-500 mt-0.5 italic">{item.catatan}</div>
@@ -1504,7 +1504,7 @@ export const TandaTerimaSjView: React.FC<TandaTerimaSjViewProps> = ({
                           <span className="text-slate-400">-</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <td className="py-3 px-4 text-center whitespace-nowrap">
                         {isConfirming ? (
                           <div className="inline-flex items-center gap-1.5">
                             <button
