@@ -579,6 +579,90 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "TandaTerimaSj": {
+      "title": "TandaTerimaSj",
+      "description": "Surat Tanda Terima Surat Jalan Warehouse beserta daftar nomor surat jalan yang kembali dari transportir dan penandatangan.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID pengguna pembuat surat tanda terima surat jalan.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "no": {
+          "type": "integer",
+          "description": "Nomor urut surat tanda terima per tanggal."
+        },
+        "tanggal": {
+          "type": "string",
+          "description": "Tanggal surat tanda terima dalam format YYYY-MM-DD.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$"
+        },
+        "itemsText": {
+          "type": "string",
+          "description": "Daftar nomor surat jalan yang dipisahkan baris baru.",
+          "minLength": 1,
+          "maxLength": 8000
+        },
+        "itemCount": {
+          "type": "integer",
+          "description": "Jumlah nomor surat jalan pada tanda terima."
+        },
+        "yangMenyerahkan": {
+          "type": "string",
+          "description": "Nama penandatangan Yang menyerahkan.",
+          "maxLength": 80
+        },
+        "security": {
+          "type": "string",
+          "description": "Nama penandatangan Security.",
+          "maxLength": 80
+        },
+        "messengerDriver": {
+          "type": "string",
+          "description": "Nama penandatangan Messenger/Driver.",
+          "maxLength": 80
+        },
+        "yangMenerima": {
+          "type": "string",
+          "description": "Nama penandatangan Yang menerima.",
+          "maxLength": 80
+        },
+        "catatan": {
+          "type": "string",
+          "description": "Catatan tambahan internal operator.",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembuatan dokumen di server."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembaruan dokumen di server."
+        }
+      },
+      "required": [
+        "ownerId",
+        "no",
+        "tanggal",
+        "itemsText",
+        "itemCount",
+        "yangMenyerahkan",
+        "security",
+        "messengerDriver",
+        "yangMenerima",
+        "catatan",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -605,6 +689,12 @@
         "$ref": "#/entities/IjinMenginap"
       },
       "description": "Koleksi Surat Permohonan Ijin Menginap bersama untuk seluruh akun terverifikasi."
+    },
+    "/tanda_terima_sj/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/TandaTerimaSj"
+      },
+      "description": "Koleksi Surat Tanda Terima Surat Jalan Warehouse bersama untuk seluruh akun terverifikasi."
     },
     "/otp_requests/{userId}": {
       "schema": {

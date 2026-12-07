@@ -88,4 +88,24 @@
   .ijin-menginap-sheet li {
     font-size: 11.5pt !important;
   }
+  .tanda-terima-sj-sheet {
+    width: 100% !important;
+    max-width: 100% !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    color: #000000 !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+  .tanda-terima-sj-sheet table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+  }
+  .tanda-terima-sj-sheet th,
+  .tanda-terima-sj-sheet td {
+    border: 1px solid #000000 !important;
+  }
 }

@@ -192,6 +192,31 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidTandaTerimaSj(data) {
+      return data.keys().hasAll([
+        'ownerId', 'no', 'tanggal', 'itemsText', 'itemCount',
+        'yangMenyerahkan', 'security', 'messengerDriver', 'yangMenerima', 'catatan',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'no', 'tanggal', 'itemsText', 'itemCount',
+        'yangMenyerahkan', 'security', 'messengerDriver', 'yangMenerima', 'catatan',
+        'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) &&
+      data.no is int && data.no >= 1 && data.no <= 100000 &&
+      data.tanggal is string && data.tanggal.size() == 10 && data.tanggal.matches('^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$') &&
+      data.itemsText is string && data.itemsText.size() >= 1 && data.itemsText.size() <= 8000 &&
+      data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 200 &&
+      data.yangMenyerahkan is string && data.yangMenyerahkan.size() <= 80 &&
+      data.security is string && data.security.size() <= 80 &&
+      data.messengerDriver is string && data.messengerDriver.size() <= 80 &&
+      data.yangMenerima is string && data.yangMenerima.size() <= 80 &&
+      data.catatan is string && data.catatan.size() <= 300 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     function isValidOtpStatus(s) {
       return s is string && (
         s == 'pending' ||
@@ -432,6 +457,33 @@ service cloud.firestore {
           'no', 'tanggalSurat', 'tempatSurat',
           'namaSupir', 'transporter', 'noPolisi', 'tanggalMenginap', 'tanggalMenginapSampai', 'alasanMenginap',
           'namaPemohon', 'namaDiketahui', 'namaDisetujui',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() && isValidId(entryId);
+    }
+
+    match /tanda_terima_sj/{entryId} {
+      allow get: if isVerifiedUser() && isValidId(entryId);
+
+      allow list: if isVerifiedUser();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(entryId) &&
+        isValidTandaTerimaSj(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(entryId) &&
+        isValidTandaTerimaSj(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'no', 'tanggal', 'itemsText', 'itemCount',
+          'yangMenyerahkan', 'security', 'messengerDriver', 'yangMenerima', 'catatan',
           'updatedAt'
         ]);
 

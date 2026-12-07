@@ -284,6 +284,37 @@ export interface IjinMenginapFormState {
   namaDisetujui: string;
 }
 
+export interface TandaTerimaSjPayload {
+  ownerId: string;
+  no: number;
+  tanggal: string;
+  itemsText: string;
+  itemCount: number;
+  yangMenyerahkan: string;
+  security: string;
+  messengerDriver: string;
+  yangMenerima: string;
+  catatan: string;
+}
+
+export interface TandaTerimaSjEntry extends TandaTerimaSjPayload {
+  id: string;
+  items: string[];
+  createdAtMs?: number;
+  updatedAtMs?: number;
+  isLocal?: boolean;
+}
+
+export interface TandaTerimaSjFormState {
+  tanggal: string;
+  items: string[];
+  yangMenyerahkan: string;
+  security: string;
+  messengerDriver: string;
+  yangMenerima: string;
+  catatan: string;
+}
+
 export const MONTHLY_TARGET_TON = 10000;
 
 export const VALIDATION_LIMITS = {
@@ -309,6 +340,9 @@ export const VALIDATION_LIMITS = {
   MAX_TEMPAT_SURAT_LENGTH: 60,
   MAX_ALASAN_MENGINAP_LENGTH: 300,
   MAX_PENANDATANGAN_LENGTH: 80,
+  MAX_TANDA_TERIMA_SJ_NO: 100000,
+  MAX_TANDA_TERIMA_ITEMS_TEXT_LENGTH: 8000,
+  MAX_TANDA_TERIMA_ITEM_COUNT: 200,
   OTP_CODE_LENGTH: 6,
   OTP_CODE_REGEX: /^[0-9]{6}$/,
   TIME_REGEX: /^([01]\d|2[0-3]):[0-5]\d$/,

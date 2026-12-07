@@ -3,6 +3,7 @@ import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
   BarChart3,
   BedDouble,
+  ClipboardCheck,
   ClipboardList,
   FileCheck2,
   KeyRound,
@@ -24,6 +25,7 @@ import { InputFormView } from './components/InputFormView';
 import { LiveTvView } from './components/LiveTvView';
 import { RecapView } from './components/RecapView';
 import { SuratJalanView } from './components/SuratJalanView';
+import { TandaTerimaSjView } from './components/TandaTerimaSjView';
 import { auth } from './firebase';
 import {
   deleteDeliveryReport,
@@ -65,6 +67,14 @@ import {
   subscribeSharedSuratJalan,
 } from './services/suratJalanService';
 import {
+  buildTandaTerimaSjId,
+  deleteTandaTerimaSjEntry,
+  getNextTandaTerimaSjNoForDate,
+  sanitizeTandaTerimaSjPayload,
+  saveTandaTerimaSjEntry,
+  subscribeSharedTandaTerimaSj,
+} from './services/tandaTerimaSjService';
+import {
   ADMIN_OTP_EMAIL,
   DeliveryFormState,
   DeliveryReport,
@@ -77,6 +87,8 @@ import {
   OtpSecretRecord,
   SuratJalanEntry,
   SuratJalanFormState,
+  TandaTerimaSjEntry,
+  TandaTerimaSjFormState,
   VALIDATION_LIMITS,
 } from './types/delivery';
 import {
@@ -90,6 +102,7 @@ type ActiveTab =
   | 'input'
   | 'history'
   | 'surat_jalan'
+  | 'tanda_terima_sj'
   | 'data_supir'
   | 'live_tv'
   | 'ijin_menginap'
@@ -124,6 +137,10 @@ function MainApp() {
   const [localIjinMenginap, setLocalIjinMenginap] = useState<IjinMenginapEntry[]>([]);
   const [isLoadingIjinMenginap, setIsLoadingIjinMenginap] = useState(false);
 
+  const [cloudTandaTerimaSj, setCloudTandaTerimaSj] = useState<TandaTerimaSjEntry[]>([]);
+  const [localTandaTerimaSj, setLocalTandaTerimaSj] = useState<TandaTerimaSjEntry[]>([]);
+  const [isLoadingTandaTerimaSj, setIsLoadingTandaTerimaSj] = useState(false);
+
   const [isSaving, setIsSaving] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [syncRetryKey, setSyncRetryKey] = useState(0);
@@ -156,6 +173,7 @@ function MainApp() {
         setCloudSuratJalan([]);
         setCloudDriverLogs([]);
         setCloudIjinMenginap([]);
+        setCloudTandaTerimaSj([]);
         seenReportTimestampsRef.current = null;
         autoRetryCountRef.current = 0;
         if (retryTimerRef.current) {
@@ -404,10 +422,35 @@ function MainApp() {
     return () => unsub();
   }, [authReady, user, isAuthenticatedAndVerified, syncRetryKey]);
 
+  useEffect(() => {
+    if (!authReady || !user || !isAuthenticatedAndVerified) {
+      setCloudTandaTerimaSj([]);
+      setIsLoadingTandaTerimaSj(false);
+      return;
+    }
+
+    setIsLoadingTandaTerimaSj(true);
+    const unsub = subscribeSharedTandaTerimaSj(
+      (items) => {
+        autoRetryCountRef.current = 0;
+        setAuthError(null);
+        setCloudTandaTerimaSj(items);
+        setIsLoadingTandaTerimaSj(false);
+      },
+      (err) => {
+        setIsLoadingTandaTerimaSj(false);
+        scheduleSharedSyncRetry(err.message);
+      }
+    );
+
+    return () => unsub();
+  }, [authReady, user, isAuthenticatedAndVerified, syncRetryKey]);
+
   const reports = user ? cloudReports : localReports;
   const suratJalanEntries = user ? cloudSuratJalan : localSuratJalan;
   const driverLogEntries = user ? cloudDriverLogs : localDriverLogs;
   const ijinMenginapEntries = user ? cloudIjinMenginap : localIjinMenginap;
+  const tandaTerimaSjEntries = user ? cloudTandaTerimaSj : localTandaTerimaSj;
 
   const selectedReport = useMemo(() => {
     if (reports.length === 0) return null;
@@ -821,6 +864,63 @@ function MainApp() {
     }
   };
 
+  const handleSaveTandaTerimaSj = async (
+    form: TandaTerimaSjFormState,
+    existing?: TandaTerimaSjEntry | null
+  ) => {
+    if (user) {
+      await saveTandaTerimaSjEntry(user.uid, form, existing);
+      showToast(
+        existing
+          ? `Surat Tanda Terima #${existing.no} diperbarui di Cloud.`
+          : `Surat Tanda Terima (${form.items.length} SJ) tersimpan ke Cloud.`
+      );
+    } else {
+      const nowMs = Date.now();
+      const entryId = existing?.id || buildTandaTerimaSjId('local');
+      const assignedNo =
+        existing && existing.tanggal === form.tanggal
+          ? existing.no
+          : getNextTandaTerimaSjNoForDate(localTandaTerimaSj, form.tanggal);
+      const sanitized = sanitizeTandaTerimaSjPayload('local', assignedNo, form);
+      const parsedItems = sanitized.itemsText
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const newLocal: TandaTerimaSjEntry = {
+        id: entryId,
+        ...sanitized,
+        items: parsedItems,
+        createdAtMs: existing?.createdAtMs ?? nowMs,
+        updatedAtMs: nowMs,
+        isLocal: true,
+      };
+      setLocalTandaTerimaSj((prev) => {
+        const filtered = prev.filter((item) => item.id !== entryId);
+        return [newLocal, ...filtered].sort((a, b) => {
+          const dateCmp = b.tanggal.localeCompare(a.tanggal);
+          if (dateCmp !== 0) return dateCmp;
+          return b.no - a.no;
+        });
+      });
+      showToast(
+        existing
+          ? `Surat Tanda Terima #${assignedNo} diperbarui di mode pratinjau.`
+          : `Surat Tanda Terima #${assignedNo} disimpan di mode pratinjau.`
+      );
+    }
+  };
+
+  const handleDeleteTandaTerimaSj = async (entry: TandaTerimaSjEntry) => {
+    if (user && !entry.isLocal) {
+      await deleteTandaTerimaSjEntry(entry.id);
+      showToast(`Surat Tanda Terima #${entry.no} dihapus.`);
+    } else {
+      setLocalTandaTerimaSj((prev) => prev.filter((item) => item.id !== entry.id));
+      showToast(`Surat Tanda Terima #${entry.no} dihapus dari pratinjau.`);
+    }
+  };
+
   const openNewInput = () => {
     setActiveTab('input');
     setMobileMenuOpen(false);
@@ -851,6 +951,11 @@ function MainApp() {
       id: 'surat_jalan',
       label: 'Data Surat Jalan',
       icon: <FileCheck2 className="w-4 h-4" />,
+    },
+    {
+      id: 'tanda_terima_sj',
+      label: 'Tanda Terima SJ',
+      icon: <ClipboardCheck className="w-4 h-4" />,
     },
     {
       id: 'data_supir',
@@ -886,6 +991,7 @@ function MainApp() {
     input: 'Input Delivery Harian',
     history: 'Riwayat & Tren Bulanan',
     surat_jalan: 'Data Surat Jalan',
+    tanda_terima_sj: 'Surat Tanda Terima Surat Jalan',
     data_supir: 'Input Data Supir & Kendaraan',
     live_tv: 'Live TV Antrean Supir',
     ijin_menginap: 'Surat Permohonan Ijin Menginap',
@@ -1184,6 +1290,16 @@ function MainApp() {
               entries={suratJalanEntries}
               onSave={handleSaveSuratJalan}
               onSaveBatch={handleSaveSuratJalanBatch}
+            />
+          )}
+
+          {activeTab === 'tanda_terima_sj' && (
+            <TandaTerimaSjView
+              entries={tandaTerimaSjEntries}
+              suratJalanEntries={suratJalanEntries}
+              onSave={handleSaveTandaTerimaSj}
+              onDelete={handleDeleteTandaTerimaSj}
+              isLoading={isLoadingTandaTerimaSj}
             />
           )}
 
