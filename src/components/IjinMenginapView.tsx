@@ -104,6 +104,7 @@ export const IjinMenginapView: React.FC<IjinMenginapViewProps> = ({
   const [namaPemohon, setNamaPemohon] = useState<string>('');
   const [namaDiketahui, setNamaDiketahui] = useState<string>('');
   const [namaDisetujui, setNamaDisetujui] = useState<string>('');
+  const [includePemohonParaf, setIncludePemohonParaf] = useState<boolean>(true);
 
   const [selectedDriverPick, setSelectedDriverPick] = useState<string>('');
   const [editingEntry, setEditingEntry] = useState<IjinMenginapEntry | null>(null);
@@ -675,10 +676,21 @@ export const IjinMenginapView: React.FC<IjinMenginapViewProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-slate-700">
-                  Nama Penandatangan (Opsional — biarkan kosong untuk tanda tangan basah)
-                </p>
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-slate-700">
+                    Nama Penandatangan (Opsional — biarkan kosong untuk tanda tangan basah)
+                  </p>
+                  <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={includePemohonParaf}
+                      onChange={(e) => setIncludePemohonParaf(e.target.checked)}
+                      className="w-3.5 h-3.5 rounded border-slate-300 text-blue-700 focus:ring-blue-600 cursor-pointer"
+                    />
+                    <span>Paraf Pemohon (Warehouse Div)</span>
+                  </label>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="space-y-1">
                     <label
@@ -909,7 +921,15 @@ export const IjinMenginapView: React.FC<IjinMenginapViewProps> = ({
               <div className="flex flex-col items-center">
                 <div>Pemohon,</div>
                 <div className="mt-1">Warehouse Div</div>
-                <div className="h-20 print:h-16" />
+                <div className="h-20 print:h-16 flex items-center justify-center overflow-hidden">
+                  {includePemohonParaf && (
+                    <img
+                      src="/assets/aistudio/image_58451cc6.png"
+                      alt="Paraf Pemohon Warehouse Div"
+                      className="w-24 h-20 print:h-16 object-contain object-center mix-blend-multiply select-none [clip-path:inset(6%_0_0_0)]"
+                    />
+                  )}
+                </div>
                 <div className="font-normal">
                   ({activeLetterData.namaPemohon || '………………'})
                 </div>
