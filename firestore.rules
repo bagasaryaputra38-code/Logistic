@@ -218,6 +218,58 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidETicketingCategory(cat) {
+      return cat is string && (
+        cat == 'General' ||
+        cat == 'Master Data' ||
+        cat == 'Modul'
+      );
+    }
+
+    function isValidParafType(p) {
+      return p is string && (
+        p == 'preset_ricky' ||
+        p == 'preset_sumaryo' ||
+        p == 'custom' ||
+        p == 'none'
+      );
+    }
+
+    function isValidETicketing(data) {
+      return data.keys().hasAll([
+        'ownerId', 'no', 'documentNo', 'category', 'modulName', 'tanggal',
+        'requested', 'company', 'purposeReason', 'notes',
+        'requestedBy', 'requestedParafType', 'requestedParafPath',
+        'approvedBy', 'approvedParafType', 'approvedParafPath',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'no', 'documentNo', 'category', 'modulName', 'tanggal',
+        'requested', 'company', 'purposeReason', 'notes',
+        'requestedBy', 'requestedParafType', 'requestedParafPath',
+        'approvedBy', 'approvedParafType', 'approvedParafPath',
+        'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) &&
+      data.no is int && data.no >= 1 && data.no <= 100000 &&
+      data.documentNo is string && data.documentNo.size() <= 60 &&
+      isValidETicketingCategory(data.category) &&
+      data.modulName is string && data.modulName.size() <= 80 &&
+      data.tanggal is string && data.tanggal.size() == 10 && data.tanggal.matches('^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$') &&
+      data.requested is string && data.requested.size() >= 1 && data.requested.size() <= 100 &&
+      data.company is string && data.company.size() >= 1 && data.company.size() <= 100 &&
+      data.purposeReason is string && data.purposeReason.size() >= 1 && data.purposeReason.size() <= 800 &&
+      data.notes is string && data.notes.size() <= 500 &&
+      data.requestedBy is string && data.requestedBy.size() >= 1 && data.requestedBy.size() <= 80 &&
+      isValidParafType(data.requestedParafType) &&
+      data.requestedParafPath is string && data.requestedParafPath.size() <= 3500 &&
+      data.approvedBy is string && data.approvedBy.size() >= 1 && data.approvedBy.size() <= 80 &&
+      isValidParafType(data.approvedParafType) &&
+      data.approvedParafPath is string && data.approvedParafPath.size() <= 3500 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     function isValidOtpStatus(s) {
       return s is string && (
         s == 'pending' ||
@@ -485,6 +537,35 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'no', 'tanggal', 'itemsText', 'itemCount',
           'yangMenyerahkan', 'security', 'messengerDriver', 'yangMenerima', 'catatan',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() && isValidId(entryId);
+    }
+
+    match /e_ticketing/{entryId} {
+      allow get: if isVerifiedUser() && isValidId(entryId);
+
+      allow list: if isVerifiedUser();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(entryId) &&
+        isValidETicketing(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(entryId) &&
+        isValidETicketing(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'no', 'documentNo', 'category', 'modulName', 'tanggal',
+          'requested', 'company', 'purposeReason', 'notes',
+          'requestedBy', 'requestedParafType', 'requestedParafPath',
+          'approvedBy', 'approvedParafType', 'approvedParafPath',
           'updatedAt'
         ]);
 

@@ -664,6 +664,137 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ETicketing": {
+      "title": "ETicketing",
+      "description": "Formulir e-Ticketing otorisasi / master data / modul beserta paraf Requested by dan Approved by.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID pengguna pembuat formulir e-Ticketing.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "no": {
+          "type": "integer",
+          "description": "Nomor urut e-Ticketing per tanggal."
+        },
+        "documentNo": {
+          "type": "string",
+          "description": "Nomor dokumen e-Ticketing (opsional).",
+          "maxLength": 60
+        },
+        "category": {
+          "type": "string",
+          "description": "Kategori e-Ticketing.",
+          "enum": ["General", "Master Data", "Modul"],
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "modulName": {
+          "type": "string",
+          "description": "Nama modul apabila kategori Modul dipilih.",
+          "maxLength": 80
+        },
+        "tanggal": {
+          "type": "string",
+          "description": "Tanggal e-Ticketing dalam format YYYY-MM-DD.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$"
+        },
+        "requested": {
+          "type": "string",
+          "description": "Bagian atau divisi pemohon (default Finished Good).",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "company": {
+          "type": "string",
+          "description": "Nama perusahaan (default Fumira).",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "purposeReason": {
+          "type": "string",
+          "description": "Tujuan atau alasan pengajuan e-Ticketing.",
+          "minLength": 1,
+          "maxLength": 800
+        },
+        "notes": {
+          "type": "string",
+          "description": "Catatan tambahan pada formulir e-Ticketing.",
+          "maxLength": 500
+        },
+        "requestedBy": {
+          "type": "string",
+          "description": "Nama pemohon pada kolom Requested by.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "requestedParafType": {
+          "type": "string",
+          "description": "Jenis paraf pemohon.",
+          "enum": ["preset_ricky", "preset_sumaryo", "custom", "none"],
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "requestedParafPath": {
+          "type": "string",
+          "description": "Data path SVG ringkas apabila paraf gambar manual dipilih.",
+          "maxLength": 3500
+        },
+        "approvedBy": {
+          "type": "string",
+          "description": "Nama penyetuju pada kolom Approved by.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "approvedParafType": {
+          "type": "string",
+          "description": "Jenis paraf penyetuju.",
+          "enum": ["preset_ricky", "preset_sumaryo", "custom", "none"],
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "approvedParafPath": {
+          "type": "string",
+          "description": "Data path SVG ringkas apabila paraf gambar manual dipilih.",
+          "maxLength": 3500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembuatan dokumen di server."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembaruan dokumen di server."
+        }
+      },
+      "required": [
+        "ownerId",
+        "no",
+        "documentNo",
+        "category",
+        "modulName",
+        "tanggal",
+        "requested",
+        "company",
+        "purposeReason",
+        "notes",
+        "requestedBy",
+        "requestedParafType",
+        "requestedParafPath",
+        "approvedBy",
+        "approvedParafType",
+        "approvedParafPath",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -696,6 +827,12 @@
         "$ref": "#/entities/TandaTerimaSj"
       },
       "description": "Koleksi Surat Tanda Terima Surat Jalan Warehouse bersama untuk seluruh akun terverifikasi."
+    },
+    "/e_ticketing/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/ETicketing"
+      },
+      "description": "Koleksi formulir e-Ticketing bersama untuk seluruh akun terverifikasi."
     },
     "/otp_requests/{userId}": {
       "schema": {

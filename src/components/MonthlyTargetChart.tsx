@@ -611,50 +611,104 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
           </div>
         </div>
 
-        {/* Clear Active Day Detail Footer */}
-        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-          {activePoint ? (
-            <>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold text-slate-900">
-                  {formatIndonesianShortDate(activePoint.date)}
-                </span>
-                {activePoint.isBackDate && (
-                  <span className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-[10px] font-bold text-amber-900">
-                    (BACK DATE)
-                  </span>
-                )}
-                <span aria-hidden="true" className="text-slate-300">
-                  ·
-                </span>
-                <span className="font-mono tabular-nums">
-                  Pengiriman Hari Ini:{' '}
-                  <strong className="text-teal-700">+{formatNumber(activePoint.dailyTon)} t</strong>{' '}
-                  (JKT {formatNumber(activePoint.dailyJkt)} t, SMG {formatNumber(activePoint.dailySmg)} t)
-                </span>
-                <span aria-hidden="true" className="text-slate-300">
-                  ·
-                </span>
-                <span className="font-mono tabular-nums">
-                  Sisa Target:{' '}
-                  <strong className="text-slate-900">
-                    {formatNumber(Math.max(summary.targetTon - activePoint.mtdTon, 0))} t
-                  </strong>
-                </span>
+        {/* Active Day Summary Strip */}
+        <div className="-mx-4 -mb-4 sm:-mx-5 sm:-mb-5 mt-2 border-t border-slate-200 bg-slate-50/70">
+          {activePoint ? (() => {
+            const remainingAtPoint = Math.max(summary.targetTon - activePoint.mtdTon, 0);
+            const isPointTargetMet = remainingAtPoint <= 0;
+            const dailyTotalSafe = activePoint.dailyTon > 0 ? activePoint.dailyTon : 0;
+            const jktSharePct =
+              dailyTotalSafe > 0 ? (activePoint.dailyJkt / dailyTotalSafe) * 100 : 0;
+            const smgSharePct =
+              dailyTotalSafe > 0 ? (activePoint.dailySmg / dailyTotalSafe) * 100 : 0;
+            const isAheadOfPace = activePoint.paceDiffTon >= 0;
+
+            return (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+                {/* 1. Selected / Hovered Day Context */}
+                <div className="px-5 py-4 flex flex-col justify-between gap-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                    <span>Titik Aktif</span>
+                    {activePoint.isBackDate && (
+                      <span className="font-semibold text-amber-800">(BACK DATE)</span>
+                    )}
+                  </div>
+                  <div className="text-lg font-bold text-slate-900 tracking-tight">
+                    {formatIndonesianShortDate(activePoint.date)}
+                  </div>
+                  <div className="text-xs font-mono tabular-nums text-slate-600">
+                    Akumulasi {formatNumber(activePoint.mtdTon)} t ({activePoint.achievementPct.toFixed(1)}%)
+                  </div>
+                </div>
+
+                {/* 2. Daily Delivery Breakdown (JKT vs SMG) */}
+                <div className="px-5 py-4 flex flex-col justify-between gap-1.5">
+                  <div className="text-xs text-slate-500">Pengiriman Hari Ini</div>
+                  <div className="text-lg font-bold font-mono tabular-nums text-teal-700">
+                    +{formatNumber(activePoint.dailyTon)} t
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden flex">
+                      <div
+                        className="h-full bg-blue-700"
+                        style={{ width: `${jktSharePct}%` }}
+                      />
+                      <div
+                        className="h-full bg-teal-600"
+                        style={{ width: `${smgSharePct}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-slate-600">
+                      <span>
+                        <strong className="text-blue-800">JKT</strong> {formatNumber(activePoint.dailyJkt)} t
+                      </span>
+                      <span>
+                        <strong className="text-teal-700">SMG</strong> {formatNumber(activePoint.dailySmg)} t
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Remaining Target at Active Day */}
+                <div className="px-5 py-4 flex flex-col justify-between gap-1.5">
+                  <div className="text-xs text-slate-500">
+                    {isPointTargetMet ? 'Target Bulanan' : 'Sisa Target'}
+                  </div>
+                  <div
+                    className={`text-lg font-bold font-mono tabular-nums ${
+                      isPointTargetMet ? 'text-emerald-700' : 'text-slate-900'
+                    }`}
+                  >
+                    {isPointTargetMet ? 'Tercapai' : `${formatNumber(remainingAtPoint)} t`}
+                  </div>
+                  <div className="text-xs font-mono tabular-nums text-slate-600">
+                    Dari target {formatNumber(summary.targetTon)} t
+                  </div>
+                </div>
+
+                {/* 4. Ideal Pace Comparison */}
+                <div className="px-5 py-4 flex flex-col justify-between gap-1.5">
+                  <div className="text-xs text-slate-500">
+                    Laju Ideal Tgl {activePoint.day}
+                  </div>
+                  <div className="text-lg font-bold font-mono tabular-nums text-slate-900">
+                    {formatNumber(activePoint.idealMtdTon)} t
+                  </div>
+                  <div
+                    className={`text-xs font-mono tabular-nums font-semibold ${
+                      isAheadOfPace ? 'text-emerald-700' : 'text-amber-700'
+                    }`}
+                  >
+                    {isAheadOfPace ? 'Di atas target laju' : 'Di bawah target laju'} ({isAheadOfPace ? '+' : ''}
+                    {formatNumber(activePoint.paceDiffTon)} t)
+                  </div>
+                </div>
               </div>
-              <div className="font-mono tabular-nums">
-                Laju Ideal Tgl {activePoint.day}: {formatNumber(activePoint.idealMtdTon)} t (
-                <span className={activePoint.paceDiffTon >= 0 ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
-                  {activePoint.paceDiffTon >= 0 ? '+' : ''}
-                  {formatNumber(activePoint.paceDiffTon)} t
-                </span>
-                )
-              </div>
-            </>
-          ) : (
-            <span>
+            );
+          })() : (
+            <div className="px-5 py-4 text-xs text-slate-500">
               Belum ada laporan pengiriman untuk periode {formatIndonesianMonth(summary.monthKey)}.
-            </span>
+            </div>
           )}
         </div>
       </div>

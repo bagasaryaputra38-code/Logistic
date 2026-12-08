@@ -316,6 +316,60 @@ export interface TandaTerimaSjFormState {
   catatan: string;
 }
 
+export const E_TICKETING_CATEGORIES = ['General', 'Master Data', 'Modul'] as const;
+export type ETicketingCategory = (typeof E_TICKETING_CATEGORIES)[number];
+
+export const E_TICKETING_PARAF_TYPES = [
+  'preset_ricky',
+  'preset_sumaryo',
+  'custom',
+  'none',
+] as const;
+export type ETicketingParafType = (typeof E_TICKETING_PARAF_TYPES)[number];
+
+export interface ETicketingPayload {
+  ownerId: string;
+  no: number;
+  documentNo: string;
+  category: ETicketingCategory;
+  modulName: string;
+  tanggal: string;
+  requested: string;
+  company: string;
+  purposeReason: string;
+  notes: string;
+  requestedBy: string;
+  requestedParafType: ETicketingParafType;
+  requestedParafPath: string;
+  approvedBy: string;
+  approvedParafType: ETicketingParafType;
+  approvedParafPath: string;
+}
+
+export interface ETicketingEntry extends ETicketingPayload {
+  id: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+  isLocal?: boolean;
+}
+
+export interface ETicketingFormState {
+  documentNo: string;
+  category: ETicketingCategory;
+  modulName: string;
+  tanggal: string;
+  requested: string;
+  company: string;
+  purposeReason: string;
+  notes: string;
+  requestedBy: string;
+  requestedParafType: ETicketingParafType;
+  requestedParafPath: string;
+  approvedBy: string;
+  approvedParafType: ETicketingParafType;
+  approvedParafPath: string;
+}
+
 export const MONTHLY_TARGET_TON = 10000;
 
 export const VALIDATION_LIMITS = {
@@ -344,6 +398,14 @@ export const VALIDATION_LIMITS = {
   MAX_TANDA_TERIMA_SJ_NO: 100000,
   MAX_TANDA_TERIMA_ITEMS_TEXT_LENGTH: 8000,
   MAX_TANDA_TERIMA_ITEM_COUNT: 200,
+  MAX_E_TICKETING_NO: 100000,
+  MAX_E_TICKETING_DOC_NO_LENGTH: 60,
+  MAX_E_TICKETING_MODUL_LENGTH: 80,
+  MAX_E_TICKETING_REQUESTED_LENGTH: 100,
+  MAX_E_TICKETING_COMPANY_LENGTH: 100,
+  MAX_E_TICKETING_PURPOSE_LENGTH: 800,
+  MAX_E_TICKETING_NOTES_LENGTH: 500,
+  MAX_E_TICKETING_PARAF_PATH_LENGTH: 3500,
   OTP_CODE_LENGTH: 6,
   OTP_CODE_REGEX: /^[0-9]{6}$/,
   TIME_REGEX: /^([01]\d|2[0-3]):[0-5]\d$/,

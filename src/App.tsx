@@ -11,6 +11,7 @@ import {
   Menu,
   Plus,
   RefreshCw,
+  Ticket,
   Tv,
   UserCheck,
   X,
@@ -19,6 +20,7 @@ import { AdminOtpView } from './components/AdminOtpView';
 import { AuthGateView } from './components/AuthGateView';
 import { DataSupirView } from './components/DataSupirView';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { ETicketingView } from './components/ETicketingView';
 import { HistoryView } from './components/HistoryView';
 import { IjinMenginapView } from './components/IjinMenginapView';
 import { InputFormView } from './components/InputFormView';
@@ -75,11 +77,21 @@ import {
   subscribeSharedTandaTerimaSj,
 } from './services/tandaTerimaSjService';
 import {
+  buildETicketingId,
+  deleteETicketingEntry,
+  getNextETicketingNoForDate,
+  sanitizeETicketingPayload,
+  saveETicketingEntry,
+  subscribeSharedETicketing,
+} from './services/eTicketingService';
+import {
   ADMIN_OTP_EMAIL,
   DeliveryFormState,
   DeliveryReport,
   DriverLogEntry,
   DriverLogFormState,
+  ETicketingEntry,
+  ETicketingFormState,
   IjinMenginapEntry,
   IjinMenginapFormState,
   isAdminEmail,
@@ -106,6 +118,7 @@ type ActiveTab =
   | 'data_supir'
   | 'live_tv'
   | 'ijin_menginap'
+  | 'e_ticketing'
   | 'admin_otp';
 
 function MainApp() {
@@ -141,6 +154,10 @@ function MainApp() {
   const [localTandaTerimaSj, setLocalTandaTerimaSj] = useState<TandaTerimaSjEntry[]>([]);
   const [isLoadingTandaTerimaSj, setIsLoadingTandaTerimaSj] = useState(false);
 
+  const [cloudETicketing, setCloudETicketing] = useState<ETicketingEntry[]>([]);
+  const [localETicketing, setLocalETicketing] = useState<ETicketingEntry[]>([]);
+  const [isLoadingETicketing, setIsLoadingETicketing] = useState(false);
+
   const [isSaving, setIsSaving] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [syncRetryKey, setSyncRetryKey] = useState(0);
@@ -174,6 +191,7 @@ function MainApp() {
         setCloudDriverLogs([]);
         setCloudIjinMenginap([]);
         setCloudTandaTerimaSj([]);
+        setCloudETicketing([]);
         seenReportTimestampsRef.current = null;
         autoRetryCountRef.current = 0;
         if (retryTimerRef.current) {
@@ -446,11 +464,36 @@ function MainApp() {
     return () => unsub();
   }, [authReady, user, isAuthenticatedAndVerified, syncRetryKey]);
 
+  useEffect(() => {
+    if (!authReady || !user || !isAuthenticatedAndVerified) {
+      setCloudETicketing([]);
+      setIsLoadingETicketing(false);
+      return;
+    }
+
+    setIsLoadingETicketing(true);
+    const unsub = subscribeSharedETicketing(
+      (items) => {
+        autoRetryCountRef.current = 0;
+        setAuthError(null);
+        setCloudETicketing(items);
+        setIsLoadingETicketing(false);
+      },
+      (err) => {
+        setIsLoadingETicketing(false);
+        scheduleSharedSyncRetry(err.message);
+      }
+    );
+
+    return () => unsub();
+  }, [authReady, user, isAuthenticatedAndVerified, syncRetryKey]);
+
   const reports = user ? cloudReports : localReports;
   const suratJalanEntries = user ? cloudSuratJalan : localSuratJalan;
   const driverLogEntries = user ? cloudDriverLogs : localDriverLogs;
   const ijinMenginapEntries = user ? cloudIjinMenginap : localIjinMenginap;
   const tandaTerimaSjEntries = user ? cloudTandaTerimaSj : localTandaTerimaSj;
+  const eTicketingEntries = user ? cloudETicketing : localETicketing;
 
   const selectedReport = useMemo(() => {
     if (reports.length === 0) return null;
@@ -921,6 +964,58 @@ function MainApp() {
     }
   };
 
+  const handleSaveETicketing = async (
+    form: ETicketingFormState,
+    existing?: ETicketingEntry | null
+  ) => {
+    if (user) {
+      await saveETicketingEntry(user.uid, form, existing);
+      showToast(
+        existing
+          ? `Formulir e-Ticketing #${existing.no} diperbarui di Cloud.`
+          : 'Formulir e-Ticketing tersimpan ke Cloud.'
+      );
+    } else {
+      const nowMs = Date.now();
+      const entryId = existing?.id || buildETicketingId('local');
+      const assignedNo =
+        existing && existing.tanggal === form.tanggal
+          ? existing.no
+          : getNextETicketingNoForDate(localETicketing, form.tanggal);
+      const sanitized = sanitizeETicketingPayload('local', assignedNo, form);
+      const newLocal: ETicketingEntry = {
+        id: entryId,
+        ...sanitized,
+        createdAtMs: existing?.createdAtMs ?? nowMs,
+        updatedAtMs: nowMs,
+        isLocal: true,
+      };
+      setLocalETicketing((prev) => {
+        const filtered = prev.filter((item) => item.id !== entryId);
+        return [newLocal, ...filtered].sort((a, b) => {
+          const dateCmp = b.tanggal.localeCompare(a.tanggal);
+          if (dateCmp !== 0) return dateCmp;
+          return b.no - a.no;
+        });
+      });
+      showToast(
+        existing
+          ? `Formulir e-Ticketing #${assignedNo} diperbarui di mode pratinjau.`
+          : `Formulir e-Ticketing #${assignedNo} disimpan di mode pratinjau.`
+      );
+    }
+  };
+
+  const handleDeleteETicketing = async (entry: ETicketingEntry) => {
+    if (user && !entry.isLocal) {
+      await deleteETicketingEntry(entry.id);
+      showToast(`Formulir e-Ticketing #${entry.no} dihapus.`);
+    } else {
+      setLocalETicketing((prev) => prev.filter((item) => item.id !== entry.id));
+      showToast(`Formulir e-Ticketing #${entry.no} dihapus dari pratinjau.`);
+    }
+  };
+
   const openNewInput = () => {
     setActiveTab('input');
     setMobileMenuOpen(false);
@@ -974,6 +1069,11 @@ function MainApp() {
       label: 'Surat Ijin Menginap',
       icon: <BedDouble className="w-4 h-4" />,
     },
+    {
+      id: 'e_ticketing',
+      label: 'e-Ticketing',
+      icon: <Ticket className="w-4 h-4" />,
+    },
     ...(isAdmin
       ? [
           {
@@ -995,6 +1095,7 @@ function MainApp() {
     data_supir: 'Input Data Supir & Kendaraan',
     live_tv: 'Live TV Antrean Supir',
     ijin_menginap: 'Surat Permohonan Ijin Menginap',
+    e_ticketing: 'Formulir e-Ticketing',
     admin_otp: 'Permintaan OTP Pengguna',
   };
 
@@ -1328,6 +1429,15 @@ function MainApp() {
               onSave={handleSaveIjinMenginap}
               onDelete={handleDeleteIjinMenginap}
               isLoading={isLoadingIjinMenginap}
+            />
+          )}
+
+          {activeTab === 'e_ticketing' && (
+            <ETicketingView
+              entries={eTicketingEntries}
+              onSave={handleSaveETicketing}
+              onDelete={handleDeleteETicketing}
+              isLoading={isLoadingETicketing}
             />
           )}
 
