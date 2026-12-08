@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useId, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -84,6 +84,50 @@ function formatTanggalMenginapRange(startDate: string, endDate?: string): string
 
 const TRANSPORTER_SUGGESTIONS = SURAT_JALAN_VENDORS.filter((v) => v !== 'Lainnya');
 
+const ParafPemohonBold: React.FC<{ className?: string }> = ({ className = 'w-24 h-20' }) => {
+  const rawId = useId();
+  const safeId = rawId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const filterId = `paraf_bold_${safeId}`;
+  const clipId = `paraf_clip_${safeId}`;
+
+  return (
+    <svg
+      viewBox="0 0 167 144"
+      className={`${className} mix-blend-multiply select-none`}
+      aria-label="Paraf Pemohon Warehouse Div"
+    >
+      <defs>
+        <clipPath id={clipId}>
+          <rect x="0" y="9" width="167" height="135" />
+        </clipPath>
+        <filter id={filterId} x="-5%" y="-5%" width="110%" height="110%">
+          <feColorMatrix
+            type="matrix"
+            values="0.33 0.33 0.33 0 0  0.33 0.33 0.33 0 0  0.33 0.33 0.33 0 0  0 0 0 1 0"
+            result="gray"
+          />
+          <feMorphology in="gray" operator="erode" radius="0.85" result="thick" />
+          <feComponentTransfer in="thick">
+            <feFuncR type="linear" slope="2.8" intercept="-1.4" />
+            <feFuncG type="linear" slope="2.8" intercept="-1.4" />
+            <feFuncB type="linear" slope="2.8" intercept="-1.4" />
+          </feComponentTransfer>
+        </filter>
+      </defs>
+      <image
+        href="/assets/aistudio/image_58451cc6.png"
+        x="0"
+        y="0"
+        width="167"
+        height="144"
+        clipPath={`url(#${clipId})`}
+        filter={`url(#${filterId})`}
+        preserveAspectRatio="xMidYMid meet"
+      />
+    </svg>
+  );
+};
+
 export const IjinMenginapView: React.FC<IjinMenginapViewProps> = ({
   entries,
   driverLogs,
@@ -101,7 +145,7 @@ export const IjinMenginapView: React.FC<IjinMenginapViewProps> = ({
   const [tanggalMenginap, setTanggalMenginap] = useState<string>(todayStr);
   const [tanggalMenginapSampai, setTanggalMenginapSampai] = useState<string>('');
   const [alasanMenginap, setAlasanMenginap] = useState<string>('');
-  const [namaPemohon, setNamaPemohon] = useState<string>('');
+  const [namaPemohon, setNamaPemohon] = useState<string>('Ricky Steven');
   const [namaDiketahui, setNamaDiketahui] = useState<string>('');
   const [namaDisetujui, setNamaDisetujui] = useState<string>('');
   const [includePemohonParaf, setIncludePemohonParaf] = useState<boolean>(true);
@@ -333,7 +377,7 @@ export const IjinMenginapView: React.FC<IjinMenginapViewProps> = ({
     setTanggalMenginap(entry.tanggalMenginap);
     setTanggalMenginapSampai(entry.tanggalMenginapSampai || '');
     setAlasanMenginap(entry.alasanMenginap);
-    setNamaPemohon(entry.namaPemohon || '');
+    setNamaPemohon(entry.namaPemohon || 'Ricky Steven');
     setNamaDiketahui(entry.namaDiketahui || '');
     setNamaDisetujui(entry.namaDisetujui || '');
     setSelectedDriverPick('');
@@ -347,7 +391,7 @@ export const IjinMenginapView: React.FC<IjinMenginapViewProps> = ({
     setTempatSurat('Bekasi');
     setTanggalMenginap(todayStr);
     setTanggalMenginapSampai('');
-    setNamaPemohon('');
+    setNamaPemohon('Ricky Steven');
     setNamaDiketahui('');
     setNamaDisetujui('');
     resetFormFields();
@@ -923,15 +967,11 @@ export const IjinMenginapView: React.FC<IjinMenginapViewProps> = ({
                 <div className="mt-1">Warehouse Div</div>
                 <div className="h-20 print:h-16 flex items-center justify-center overflow-hidden">
                   {includePemohonParaf && (
-                    <img
-                      src="/assets/aistudio/image_58451cc6.png"
-                      alt="Paraf Pemohon Warehouse Div"
-                      className="w-24 h-20 print:h-16 object-contain object-center mix-blend-multiply select-none [clip-path:inset(6%_0_0_0)]"
-                    />
+                    <ParafPemohonBold className="w-24 h-20 print:h-16" />
                   )}
                 </div>
                 <div className="font-normal">
-                  ({activeLetterData.namaPemohon || '………………'})
+                  ({activeLetterData.namaPemohon || (includePemohonParaf ? 'Ricky Steven' : '………………')})
                 </div>
               </div>
 

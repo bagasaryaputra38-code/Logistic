@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useId, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -75,17 +75,51 @@ function formatETicketingDateUpper(dateStr: string): string {
 }
 
 /**
- * Official paraf image for Ricky Steven on the e-Ticketing form.
+ * Official paraf image for Ricky Steven on the e-Ticketing form (bolded for crisp print).
  */
-const ParafRickySvg: React.FC<{ className?: string }> = ({ className = 'w-28 h-20' }) => (
-  <div className={`${className} flex items-center justify-center overflow-hidden`}>
-    <img
-      src="/assets/aistudio/image_7ac6de18.png"
-      alt="Paraf Ricky Steven"
-      className="w-full h-full object-contain object-center mix-blend-multiply select-none [clip-path:inset(6%_0_0_0)]"
-    />
-  </div>
-);
+const ParafRickySvg: React.FC<{ className?: string }> = ({ className = 'w-28 h-20' }) => {
+  const rawId = useId();
+  const safeId = rawId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const filterId = `et_ricky_bold_${safeId}`;
+  const clipId = `et_ricky_clip_${safeId}`;
+
+  return (
+    <svg
+      viewBox="0 0 350 294"
+      className={`${className} mix-blend-multiply select-none`}
+      aria-label="Paraf Ricky Steven"
+    >
+      <defs>
+        <clipPath id={clipId}>
+          <rect x="0" y="18" width="350" height="276" />
+        </clipPath>
+        <filter id={filterId} x="-5%" y="-5%" width="110%" height="110%">
+          <feColorMatrix
+            type="matrix"
+            values="0.33 0.33 0.33 0 0  0.33 0.33 0.33 0 0  0.33 0.33 0.33 0 0  0 0 0 1 0"
+            result="gray"
+          />
+          <feMorphology in="gray" operator="erode" radius="1.65" result="thick" />
+          <feComponentTransfer in="thick">
+            <feFuncR type="linear" slope="2.8" intercept="-1.4" />
+            <feFuncG type="linear" slope="2.8" intercept="-1.4" />
+            <feFuncB type="linear" slope="2.8" intercept="-1.4" />
+          </feComponentTransfer>
+        </filter>
+      </defs>
+      <image
+        href="/assets/aistudio/image_7ac6de18.png"
+        x="0"
+        y="0"
+        width="350"
+        height="294"
+        clipPath={`url(#${clipId})`}
+        filter={`url(#${filterId})`}
+        preserveAspectRatio="xMidYMid meet"
+      />
+    </svg>
+  );
+};
 
 /**
  * Official paraf image for Sumaryo on the e-Ticketing form.
