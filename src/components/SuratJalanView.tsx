@@ -981,10 +981,6 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 tabular-nums">
             <span>Input Operasional Logistik</span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Tanggal {formatIndonesianShortDate(tanggal)}: {todayCount} DO Tercatat
-            </span>
             {drafts.length > 0 && (
               <>
                 <span aria-hidden="true">·</span>
@@ -1023,11 +1019,11 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
       {/* Google Sheets Connection Panel */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0 mt-0.5">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
               <FileSpreadsheet className="w-4 h-4" />
             </div>
-            <div className="space-y-0.5">
+            <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-sm font-semibold text-slate-900">
                   Pengiriman Otomatis ke Google Spreadsheet
@@ -1047,10 +1043,6 @@ export const SuratJalanView: React.FC<SuratJalanViewProps> = ({
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-500">
-                Semua data yang disimpan (baik 1 data langsung maupun seluruh Draft) otomatis dikirim
-                ke baris kosong pertama dari atas ke bawah pada spreadsheet tujuan.
-              </p>
             </div>
           </div>
 

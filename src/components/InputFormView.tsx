@@ -651,9 +651,6 @@ export const InputFormView: React.FC<InputFormViewProps> = ({
           <h2 className="text-xl font-bold text-slate-900">
             Input Delivery Harian
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Susunan input disamakan dengan draft laporan harian (TODAY, Project forming, Industri, ISBS Ritel, Others). Gunakan <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[10px]">Tab</kbd> / <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[10px]">Enter</kbd> untuk pindah kolom atau <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[10px]">Alt+↓/↑</kbd> untuk loncat antar container.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -837,38 +834,22 @@ export const InputFormView: React.FC<InputFormViewProps> = ({
               </div>
             </div>
 
-            <div className="bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2.5 text-xs text-slate-600">
-              {previousReport ? (
-                <span>
-                  Akumulasi hari sebelumnya ({formatIndonesianDate(previousReport.date)}): JKT{' '}
-                  <strong className="font-mono tabular-nums text-slate-900">
-                    {formatNumber(previousReport.mtdJktTotal)} t
-                  </strong>{' '}
-                  · SMG{' '}
-                  <strong className="font-mono tabular-nums text-slate-900">
-                    {formatNumber(previousReport.mtdSmgTotal)} t
-                  </strong>
-                  . Mengisi angka langsung di kolom <strong>TODAY</strong> atau <strong>Total</strong> otomatis beralih ke mode Manual.
-                </span>
-              ) : (
-                <span>
-                  Belum ada catatan hari sebelumnya di bulan ini. Anda dapat langsung mengisi angka
-                  pada blok <strong>TODAY</strong> dan seluruh segmen sesuai draft.
-                </span>
-              )}
-              {isAdditionalEndOfMonth && (
-                <div className="text-amber-800 font-medium mt-1">
-                  Sudah tercatat {existingReportsForDate.length} inputan pada tanggal akhir bulan{' '}
-                  {form.date}. Inputan baru ini tetap dapat disimpan dengan tag{' '}
-                  <strong>(BACK DATE)</strong>.
-                </div>
-              )}
-              {isLockedDuplicate && (
-                <div className="text-red-700 font-semibold mt-1">
-                  Data tanggal {form.date} sudah tersimpan sebagai data final dan tidak dapat diedit atau ditimpa. Silakan pilih tanggal lain (inputan lebih dari 1 kali hanya berlaku di tanggal akhir bulan).
-                </div>
-              )}
-            </div>
+            {(isAdditionalEndOfMonth || isLockedDuplicate) && (
+              <div className="bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2.5 text-xs text-slate-600 space-y-1">
+                {isAdditionalEndOfMonth && (
+                  <div className="text-amber-800 font-medium">
+                    Sudah tercatat {existingReportsForDate.length} inputan pada tanggal akhir bulan{' '}
+                    {form.date}. Inputan baru ini tetap dapat disimpan dengan tag{' '}
+                    <strong>(BACK DATE)</strong>.
+                  </div>
+                )}
+                {isLockedDuplicate && (
+                  <div className="text-red-700 font-semibold">
+                    Data tanggal {form.date} sudah tersimpan sebagai data final dan tidak dapat diedit atau ditimpa. Silakan pilih tanggal lain (inputan lebih dari 1 kali hanya berlaku di tanggal akhir bulan).
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </section>
 

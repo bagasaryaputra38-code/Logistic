@@ -557,14 +557,6 @@ export const LiveTvView: React.FC<LiveTvViewProps> = ({
       <div className="bg-slate-900 border-t border-slate-800 px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
         <div className="flex flex-wrap items-center gap-4">
           <span>
-            Kuning: di bawah 2 jam
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            Merah: di atas 2 jam
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
             Sinkron otomatis dengan Input Data Supir
           </span>
         </div>
