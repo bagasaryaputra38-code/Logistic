@@ -200,6 +200,8 @@ export function sanitizeDriverLogPayload(
 
   const safeNo = Math.min(Math.max(Math.trunc(Number(no) || 1), 1), VALIDATION_LIMITS.MAX_DRIVER_NO);
   const jamMasuk = normalizeTime(form.jamMasuk);
+  const jamMulaiLoading = normalizeTime(form.jamMulaiLoading || '');
+  const jamSelesaiLoading = normalizeTime(form.jamSelesaiLoading || '');
   const jamSelesaiDo = normalizeTime(form.jamSelesaiDo);
   const jamKeluar = normalizeTime(form.jamKeluar);
 
@@ -228,6 +230,8 @@ export function sanitizeDriverLogPayload(
     no: safeNo,
     tanggal: form.tanggal,
     jamMasuk,
+    jamMulaiLoading,
+    jamSelesaiLoading,
     jamSelesaiDo,
     jamKeluar,
     noMobil,
@@ -264,6 +268,8 @@ export function subscribeSharedDriverLogs(
           no: Math.max(1, Math.trunc(Number(d.no) || 1)),
           tanggal: String(d.tanggal || ''),
           jamMasuk: String(d.jamMasuk || ''),
+          jamMulaiLoading: String(d.jamMulaiLoading || ''),
+          jamSelesaiLoading: String(d.jamSelesaiLoading || ''),
           jamSelesaiDo: String(d.jamSelesaiDo || ''),
           jamKeluar: String(d.jamKeluar || ''),
           noMobil: String(d.noMobil || ''),
@@ -370,9 +376,12 @@ export function exportDriverLogsCsv(entries: DriverLogEntry[]): void {
     'No',
     'Tanggal',
     'Hari',
-    'Jam Masuk',
-    'Jam Selesai DO',
-    'Durasi Selesai DO',
+    'Jam Terima DO',
+    'Jam Mulai Loading',
+    'Jam Selesai Loading',
+    'Durasi Loading',
+    'Jam Selesai Surat Jalan',
+    'Durasi Selesai Surat Jalan',
     'Jam Keluar',
     'Range Waktu',
     'Durasi',
@@ -390,6 +399,10 @@ export function exportDriverLogsCsv(entries: DriverLogEntry[]): void {
   });
 
   const rows = ordered.map((item) => {
+    const loadDur = calculateDriverDuration(item.jamMulaiLoading, item.jamSelesaiLoading);
+    const loadDurText = loadDur
+      ? `${loadDur.formatted}${loadDur.isOvernight ? ' (+1 hari)' : ''}`
+      : '-';
     const doDur = calculateDriverDuration(item.jamMasuk, item.jamSelesaiDo);
     const doDurText = doDur
       ? `${doDur.formatted}${doDur.isOvernight ? ' (+1 hari)' : ''}`
@@ -404,6 +417,9 @@ export function exportDriverLogsCsv(entries: DriverLogEntry[]): void {
       item.tanggal,
       getCsvDayName(item.tanggal),
       item.jamMasuk || '-',
+      item.jamMulaiLoading || '-',
+      item.jamSelesaiLoading || '-',
+      loadDurText,
       item.jamSelesaiDo || '-',
       doDurText,
       item.jamKeluar || '-',
@@ -425,9 +441,12 @@ export function exportDriverLogsXlsx(entries: DriverLogEntry[]): void {
     'No',
     'Tanggal',
     'Hari',
-    'Jam Masuk',
-    'Jam Selesai DO',
-    'Durasi Selesai DO',
+    'Jam Terima DO',
+    'Jam Mulai Loading',
+    'Jam Selesai Loading',
+    'Durasi Loading',
+    'Jam Selesai Surat Jalan',
+    'Durasi Selesai Surat Jalan',
     'Jam Keluar',
     'Range Waktu',
     'Durasi',
@@ -445,6 +464,10 @@ export function exportDriverLogsXlsx(entries: DriverLogEntry[]): void {
   });
 
   const rows = ordered.map((item) => {
+    const loadDur = calculateDriverDuration(item.jamMulaiLoading, item.jamSelesaiLoading);
+    const loadDurText = loadDur
+      ? `${loadDur.formatted}${loadDur.isOvernight ? ' (+1 hari)' : ''}`
+      : '-';
     const doDur = calculateDriverDuration(item.jamMasuk, item.jamSelesaiDo);
     const doDurText = doDur
       ? `${doDur.formatted}${doDur.isOvernight ? ' (+1 hari)' : ''}`
@@ -459,6 +482,9 @@ export function exportDriverLogsXlsx(entries: DriverLogEntry[]): void {
       item.tanggal,
       getCsvDayName(item.tanggal),
       item.jamMasuk || '-',
+      item.jamMulaiLoading || '-',
+      item.jamSelesaiLoading || '-',
+      loadDurText,
       item.jamSelesaiDo || '-',
       doDurText,
       item.jamKeluar || '-',
@@ -477,7 +503,7 @@ export function exportDriverLogsXlsx(entries: DriverLogEntry[]): void {
       sheetName: 'Data Supir',
       headers,
       rows,
-      textColumnIndices: [1, 2, 3, 4, 5, 6, 7, 8],
+      textColumnIndices: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
     },
   ]);
 }

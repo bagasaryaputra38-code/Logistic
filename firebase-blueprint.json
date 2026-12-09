@@ -399,13 +399,25 @@
         },
         "jamMasuk": {
           "type": "string",
-          "description": "Jam masuk kendaraan/supir dalam format HH:mm.",
+          "description": "Jam Terima DO kendaraan/supir dalam format HH:mm.",
+          "maxLength": 5,
+          "pattern": "^(|([01]\\d|2[0-3]):[0-5]\\d)$"
+        },
+        "jamMulaiLoading": {
+          "type": "string",
+          "description": "Jam Mulai Loading kendaraan dalam format HH:mm.",
+          "maxLength": 5,
+          "pattern": "^(|([01]\\d|2[0-3]):[0-5]\\d)$"
+        },
+        "jamSelesaiLoading": {
+          "type": "string",
+          "description": "Jam Selesai Loading kendaraan dalam format HH:mm.",
           "maxLength": 5,
           "pattern": "^(|([01]\\d|2[0-3]):[0-5]\\d)$"
         },
         "jamSelesaiDo": {
           "type": "string",
-          "description": "Jam selesai DO (Delivery Order) dalam format HH:mm.",
+          "description": "Jam Selesai Surat Jalan dalam format HH:mm.",
           "maxLength": 5,
           "pattern": "^(|([01]\\d|2[0-3]):[0-5]\\d)$"
         },

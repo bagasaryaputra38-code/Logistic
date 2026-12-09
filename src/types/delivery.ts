@@ -220,6 +220,8 @@ export interface DriverLogPayload {
   no: number;
   tanggal: string;
   jamMasuk: string;
+  jamMulaiLoading: string;
+  jamSelesaiLoading: string;
   jamSelesaiDo: string;
   jamKeluar: string;
   noMobil: string;
@@ -239,6 +241,8 @@ export interface DriverLogEntry extends DriverLogPayload {
 export interface DriverLogFormState {
   tanggal: string;
   jamMasuk: string;
+  jamMulaiLoading: string;
+  jamSelesaiLoading: string;
   jamSelesaiDo: string;
   jamKeluar: string;
   noMobil: string;

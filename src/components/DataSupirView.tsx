@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   Clock,
   Download,
@@ -59,6 +60,144 @@ function getLocalDateYYYYMMDD(): string {
 
 const TRANSPORTER_SUGGESTIONS = SURAT_JALAN_VENDORS.filter((v) => v !== 'Lainnya');
 
+function formatTypedTimeInput(nextRaw: string, prevRaw: string): string {
+  const cleaned = nextRaw.replace(/[^\d:]/g, '');
+  if (cleaned.length < prevRaw.length) {
+    return cleaned.slice(0, 5);
+  }
+  if (cleaned.includes(':')) {
+    const [h = '', m = ''] = cleaned.split(':');
+    return `${h.replace(/\D/g, '').slice(0, 2)}:${m.replace(/\D/g, '').slice(0, 2)}`;
+  }
+  const digits = cleaned.replace(/\D/g, '').slice(0, 4);
+  if (digits.length >= 3) {
+    return `${digits.slice(0, 2)}:${digits.slice(2, 4)}`;
+  }
+  return digits;
+}
+
+function normalizeTypedTimeOnBlur(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.includes(':')) {
+    const [hRaw = '', mRaw = ''] = trimmed.split(':');
+    if (!hRaw && !mRaw) return '';
+    const candidate = `${hRaw.padStart(2, '0')}:${mRaw.padStart(2, '0')}`;
+    return VALIDATION_LIMITS.TIME_REGEX.test(candidate) ? candidate : trimmed;
+  }
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length === 4) {
+    const candidate = `${digits.slice(0, 2)}:${digits.slice(2, 4)}`;
+    return VALIDATION_LIMITS.TIME_REGEX.test(candidate) ? candidate : trimmed;
+  }
+  if (digits.length === 3) {
+    const candidate = `0${digits.slice(0, 1)}:${digits.slice(1, 3)}`;
+    return VALIDATION_LIMITS.TIME_REGEX.test(candidate) ? candidate : trimmed;
+  }
+  return trimmed;
+}
+
+interface ManualLoadingTimeCellProps {
+  value: string;
+  ariaLabel: string;
+  isBusy: boolean;
+  onSaveTime: (nextTime: string) => Promise<void>;
+  onInvalidTime: (message: string) => void;
+}
+
+const ManualLoadingTimeCell: React.FC<ManualLoadingTimeCellProps> = ({
+  value,
+  ariaLabel,
+  isBusy,
+  onSaveTime,
+  onInvalidTime,
+}) => {
+  const [draft, setDraft] = useState(value);
+  const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setDraft(value);
+    setHasError(false);
+  }, [value]);
+
+  const isDirty = draft !== value;
+
+  const commit = async () => {
+    if (isBusy) return;
+    const normalized = normalizeTypedTimeOnBlur(draft);
+    if (normalized !== draft) {
+      setDraft(normalized);
+    }
+    if (normalized === value) {
+      setHasError(false);
+      return;
+    }
+    const isCompleteOrEmpty = normalized === '' || VALIDATION_LIMITS.TIME_REGEX.test(normalized);
+    if (!isCompleteOrEmpty) {
+      setHasError(true);
+      onInvalidTime(`${ariaLabel}: format jam harus JJ:MM (00:00 - 23:59), contoh 08:30.`);
+      return;
+    }
+    setHasError(false);
+    await onSaveTime(normalized);
+  };
+
+  return (
+    <div className="inline-flex items-center gap-1">
+      <input
+        type="text"
+        inputMode="numeric"
+        maxLength={5}
+        placeholder="00:00"
+        aria-label={ariaLabel}
+        value={draft}
+        disabled={isBusy}
+        onChange={(e) => {
+          setHasError(false);
+          setDraft(formatTypedTimeInput(e.target.value, draft));
+        }}
+        onBlur={() => {
+          void commit();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            void commit();
+          } else if (e.key === 'Escape') {
+            setDraft(value);
+            setHasError(false);
+            e.currentTarget.blur();
+          }
+        }}
+        className={`h-8 w-[76px] px-2 text-center rounded-md border bg-white text-xs font-mono tabular-nums text-slate-800 placeholder:text-slate-300 focus:border-blue-600 focus:outline-none disabled:opacity-60 ${
+          hasError
+            ? 'border-red-400 bg-red-50/50 text-red-800'
+            : isDirty
+              ? 'border-blue-400 bg-blue-50/40'
+              : 'border-slate-200 hover:border-slate-300'
+        }`}
+      />
+      {isBusy ? (
+        <RefreshCw className="w-3.5 h-3.5 text-blue-600 animate-spin shrink-0" />
+      ) : (
+        isDirty && (
+          <button
+            type="button"
+            title="Simpan jam loading"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              void commit();
+            }}
+            className="h-8 w-7 inline-flex items-center justify-center rounded-md border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 cursor-pointer shrink-0"
+          >
+            <Check className="w-3.5 h-3.5" />
+          </button>
+        )
+      )}
+    </div>
+  );
+};
+
 export const DataSupirView: React.FC<DataSupirViewProps> = ({
   entries,
   onSave,
@@ -70,6 +209,8 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
 
   const [tanggal, setTanggal] = useState<string>(todayStr);
   const [jamMasuk, setJamMasuk] = useState<string>(() => getCurrentTimeHHMM());
+  const [jamMulaiLoading, setJamMulaiLoading] = useState<string>('');
+  const [jamSelesaiLoading, setJamSelesaiLoading] = useState<string>('');
   const [jamSelesaiDo, setJamSelesaiDo] = useState<string>('');
   const [jamKeluar, setJamKeluar] = useState<string>('');
   const [noMobil, setNoMobil] = useState<string>('');
@@ -126,10 +267,13 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const hasActiveTimers = useMemo(() => {
-    const hasActiveForm = Boolean(jamMasuk.trim() && (!jamKeluar.trim() || !jamSelesaiDo.trim()));
+    const hasActiveForm = Boolean(
+      (jamMasuk.trim() && (!jamKeluar.trim() || !jamSelesaiDo.trim())) ||
+        (jamMulaiLoading.trim() && !jamSelesaiLoading.trim() && !jamKeluar.trim())
+    );
     const hasActiveRow = entries.some((e) => Boolean(e.jamMasuk && !e.jamKeluar));
     return hasActiveForm || hasActiveRow;
-  }, [entries, jamMasuk, jamSelesaiDo, jamKeluar]);
+  }, [entries, jamMasuk, jamMulaiLoading, jamSelesaiLoading, jamSelesaiDo, jamKeluar]);
 
   useEffect(() => {
     if (!hasActiveTimers) return;
@@ -139,6 +283,19 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
     }, 1000);
     return () => window.clearInterval(intervalId);
   }, [hasActiveTimers]);
+
+  const formLoadingDuration = useMemo(
+    () => calculateDriverDuration(jamMulaiLoading, jamSelesaiLoading),
+    [jamMulaiLoading, jamSelesaiLoading]
+  );
+
+  const formLoadingLiveTimer = useMemo(
+    () =>
+      !jamMulaiLoading.trim() || jamSelesaiLoading.trim() || jamKeluar.trim()
+        ? null
+        : calculateLiveDriverTimer(tanggal, jamMulaiLoading, nowMs),
+    [tanggal, jamMulaiLoading, jamSelesaiLoading, jamKeluar, nowMs]
+  );
 
   const formDoDuration = useMemo(
     () => calculateDriverDuration(jamMasuk, jamSelesaiDo),
@@ -192,6 +349,8 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
 
   const resetFormAfterSave = () => {
     setJamMasuk(getCurrentTimeHHMM());
+    setJamMulaiLoading('');
+    setJamSelesaiLoading('');
     setJamSelesaiDo('');
     setJamKeluar('');
     setNoMobil('');
@@ -231,12 +390,32 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
       return;
     }
 
+    const normalizedMulaiLoading = normalizeTypedTimeOnBlur(jamMulaiLoading);
+    if (normalizedMulaiLoading && !VALIDATION_LIMITS.TIME_REGEX.test(normalizedMulaiLoading)) {
+      setStatusMsg({
+        type: 'err',
+        text: 'Format Jam Mulai Loading harus JJ:MM (00:00 - 23:59), contoh: 08:30.',
+      });
+      return;
+    }
+
+    const normalizedSelesaiLoading = normalizeTypedTimeOnBlur(jamSelesaiLoading);
+    if (normalizedSelesaiLoading && !VALIDATION_LIMITS.TIME_REGEX.test(normalizedSelesaiLoading)) {
+      setStatusMsg({
+        type: 'err',
+        text: 'Format Jam Selesai Loading harus JJ:MM (00:00 - 23:59), contoh: 10:15.',
+      });
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       await onSave(
         {
           tanggal,
           jamMasuk: jamMasuk.trim(),
+          jamMulaiLoading: normalizedMulaiLoading,
+          jamSelesaiLoading: normalizedSelesaiLoading,
           jamSelesaiDo: jamSelesaiDo.trim(),
           jamKeluar: jamKeluar.trim(),
           noMobil: noMobil.trim().toUpperCase(),
@@ -268,6 +447,8 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
     setEditingEntry(entry);
     setTanggal(entry.tanggal);
     setJamMasuk(entry.jamMasuk);
+    setJamMulaiLoading(entry.jamMulaiLoading || '');
+    setJamSelesaiLoading(entry.jamSelesaiLoading || '');
     setJamSelesaiDo(entry.jamSelesaiDo || '');
     setJamKeluar(entry.jamKeluar);
     setNoMobil(entry.noMobil);
@@ -283,6 +464,8 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
     setEditingEntry(null);
     setTanggal(todayStr);
     setJamMasuk(getCurrentTimeHHMM());
+    setJamMulaiLoading('');
+    setJamSelesaiLoading('');
     setJamSelesaiDo('');
     setJamKeluar('');
     setNoMobil('');
@@ -291,6 +474,46 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
     setTransporter('');
     setKeterangan('');
     setStatusMsg(null);
+  };
+
+  const handleManualLoadingTimeUpdate = async (
+    entry: DriverLogEntry,
+    field: 'jamMulaiLoading' | 'jamSelesaiLoading',
+    nextTime: string
+  ) => {
+    const cleanTime = nextTime.trim();
+    const currentTime = (entry[field] || '').trim();
+    if (cleanTime === currentTime) return;
+
+    setQuickBusyId(`${entry.id}:${field}`);
+    setStatusMsg(null);
+    try {
+      await onSave(
+        {
+          tanggal: entry.tanggal,
+          jamMasuk: entry.jamMasuk,
+          jamMulaiLoading:
+            field === 'jamMulaiLoading' ? cleanTime : entry.jamMulaiLoading || '',
+          jamSelesaiLoading:
+            field === 'jamSelesaiLoading' ? cleanTime : entry.jamSelesaiLoading || '',
+          jamSelesaiDo: entry.jamSelesaiDo || '',
+          jamKeluar: entry.jamKeluar,
+          noMobil: entry.noMobil,
+          supir: entry.supir,
+          jenisKendaraan: entry.jenisKendaraan,
+          transporter: entry.transporter,
+          keterangan: entry.keterangan,
+        },
+        entry
+      );
+    } catch (err) {
+      setStatusMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Gagal menyimpan jam loading.',
+      });
+    } finally {
+      setQuickBusyId(null);
+    }
   };
 
   const handleQuickFinishDo = async (entry: DriverLogEntry) => {
@@ -302,6 +525,8 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
         {
           tanggal: entry.tanggal,
           jamMasuk: entry.jamMasuk,
+          jamMulaiLoading: entry.jamMulaiLoading || '',
+          jamSelesaiLoading: entry.jamSelesaiLoading || '',
           jamSelesaiDo: nowTime,
           jamKeluar: entry.jamKeluar,
           noMobil: entry.noMobil,
@@ -326,6 +551,8 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
         {
           tanggal: entry.tanggal,
           jamMasuk: entry.jamMasuk,
+          jamMulaiLoading: entry.jamMulaiLoading || '',
+          jamSelesaiLoading: entry.jamSelesaiLoading || '',
           jamSelesaiDo: entry.jamSelesaiDo || '',
           jamKeluar: nowTime,
           noMobil: entry.noMobil,
@@ -511,192 +738,306 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
               />
             </div>
 
-            {/* Time Fields Row: Jam Masuk, Jam Selesai DO, Jam Keluar */}
-            <div className="sm:col-span-2 lg:col-span-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {/* Jam Masuk */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="drv-jam-masuk"
-                    className="block text-xs font-semibold text-slate-700"
-                  >
-                    Jam Masuk
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setJamMasuk(getCurrentTimeHHMM())}
-                    className="text-[11px] font-medium text-blue-700 hover:underline cursor-pointer"
-                  >
-                    Sekarang
-                  </button>
-                </div>
-                <input
-                  id="drv-jam-masuk"
-                  type="time"
-                  value={jamMasuk}
-                  onChange={(e) => setJamMasuk(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
-                />
-              </div>
-
-              {/* Jam Selesai DO */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="drv-jam-selesai-do"
-                    className="block text-xs font-semibold text-slate-700"
-                  >
-                    Jam Selesai DO (Opsional)
-                  </label>
-                  <div className="flex items-center gap-2">
-                    {jamSelesaiDo && (
-                      <button
-                        type="button"
-                        onClick={() => setJamSelesaiDo('')}
-                        className="text-[11px] font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
-                      >
-                        Kosongkan
-                      </button>
-                    )}
+            {/* Time Fields Rows: Jam Terima DO, Jam Mulai Loading, Jam Selesai Loading, Jam Selesai Surat Jalan, Jam Keluar */}
+            <div className="sm:col-span-2 lg:col-span-4 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                {/* Jam Terima DO */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="drv-jam-masuk"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Jam Terima DO
+                    </label>
                     <button
                       type="button"
-                      onClick={() => setJamSelesaiDo(getCurrentTimeHHMM())}
+                      onClick={() => setJamMasuk(getCurrentTimeHHMM())}
                       className="text-[11px] font-medium text-blue-700 hover:underline cursor-pointer"
                     >
                       Sekarang
                     </button>
                   </div>
+                  <input
+                    id="drv-jam-masuk"
+                    type="time"
+                    value={jamMasuk}
+                    onChange={(e) => setJamMasuk(e.target.value)}
+                    className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
+                  />
                 </div>
-                <input
-                  id="drv-jam-selesai-do"
-                  type="time"
-                  value={jamSelesaiDo}
-                  onChange={(e) => setJamSelesaiDo(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
-                />
-                {formDoDuration ? (
-                  <p
-                    className={`text-[11px] font-semibold tabular-nums inline-flex items-center gap-1.5 px-2 py-0.5 rounded border ${
-                      formDoDuration.isOverTwoHours
-                        ? 'bg-red-100/80 border-red-300 text-red-800'
-                        : 'bg-yellow-100/80 border-yellow-400 text-yellow-900'
-                    }`}
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        formDoDuration.isOverTwoHours ? 'bg-red-600' : 'bg-yellow-500'
-                      }`}
-                    />
-                    Durasi DO: {formDoDuration.formatted} ({formDoDuration.rangeLabel}
-                    {formDoDuration.isOvernight ? ', +1 hari' : ''})
-                  </p>
-                ) : formDoLiveTimer ? (
-                  formDoLiveTimer.isPendingStart ? (
-                    <p className="text-[11px] text-slate-500 tabular-nums">
-                      Timer DO menunggu jam masuk ({jamMasuk})
-                    </p>
-                  ) : (
-                    <p
-                      className={`text-[11px] font-mono font-semibold tabular-nums inline-flex items-center gap-1.5 px-2 py-0.5 rounded border ${
-                        formDoLiveTimer.isOverTwoHours
-                          ? 'bg-red-100/80 border-red-300 text-red-800'
-                          : 'bg-yellow-100/80 border-yellow-400 text-yellow-900'
-                      }`}
-                    >
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full animate-pulse ${
-                          formDoLiveTimer.isOverTwoHours ? 'bg-red-600' : 'bg-yellow-500'
-                        }`}
-                      />
-                      Timer DO: {formDoLiveTimer.clockText} (
-                      {formDoLiveTimer.isOverTwoHours ? '> 2 jam' : '< 2 jam'})
-                    </p>
-                  )
-                ) : (
-                  <p className="text-[11px] text-slate-400">
-                    Durasi DO dihitung dari Jam Masuk ke Jam Selesai DO
-                  </p>
-                )}
-              </div>
 
-              {/* Jam Keluar */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="drv-jam-keluar"
-                    className="block text-xs font-semibold text-slate-700"
-                  >
-                    Jam Keluar (Opsional)
-                  </label>
-                  <div className="flex items-center gap-2">
-                    {jamKeluar && (
+                {/* Jam Mulai Loading (Manual) */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="drv-jam-mulai-loading"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Jam Mulai Loading (Manual)
+                    </label>
+                    {jamMulaiLoading && (
                       <button
                         type="button"
-                        onClick={() => setJamKeluar('')}
+                        onClick={() => setJamMulaiLoading('')}
                         className="text-[11px] font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
                       >
                         Kosongkan
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setJamKeluar(getCurrentTimeHHMM())}
-                      className="text-[11px] font-medium text-blue-700 hover:underline cursor-pointer"
-                    >
-                      Sekarang
-                    </button>
                   </div>
+                  <input
+                    id="drv-jam-mulai-loading"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={5}
+                    placeholder="Ketik jam (cth: 08:30)"
+                    value={jamMulaiLoading}
+                    onChange={(e) =>
+                      setJamMulaiLoading(formatTypedTimeInput(e.target.value, jamMulaiLoading))
+                    }
+                    onBlur={() => setJamMulaiLoading((prev) => normalizeTypedTimeOnBlur(prev))}
+                    className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+                  />
                 </div>
-                <input
-                  id="drv-jam-keluar"
-                  type="time"
-                  value={jamKeluar}
-                  onChange={(e) => setJamKeluar(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
-                />
-                {formDuration ? (
-                  <p
-                    className={`text-[11px] font-semibold tabular-nums inline-flex items-center gap-1.5 px-2 py-0.5 rounded border ${
-                      formDuration.isOverTwoHours
-                        ? 'bg-red-100/80 border-red-300 text-red-800'
-                        : 'bg-yellow-100/80 border-yellow-400 text-yellow-900'
-                    }`}
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        formDuration.isOverTwoHours ? 'bg-red-600' : 'bg-yellow-500'
-                      }`}
-                    />
-                    Durasi: {formDuration.formatted} ({formDuration.rangeLabel}
-                    {formDuration.isOvernight ? ', +1 hari' : ''})
-                  </p>
-                ) : formLiveTimer ? (
-                  formLiveTimer.isPendingStart ? (
-                    <p className="text-[11px] text-slate-500 tabular-nums">
-                      Timer menunggu jam masuk ({jamMasuk})
-                    </p>
-                  ) : (
+
+                {/* Jam Selesai Loading (Manual) */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="drv-jam-selesai-loading"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Jam Selesai Loading (Manual)
+                    </label>
+                    {jamSelesaiLoading && (
+                      <button
+                        type="button"
+                        onClick={() => setJamSelesaiLoading('')}
+                        className="text-[11px] font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+                      >
+                        Kosongkan
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    id="drv-jam-selesai-loading"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={5}
+                    placeholder="Ketik jam (cth: 10:15)"
+                    value={jamSelesaiLoading}
+                    onChange={(e) =>
+                      setJamSelesaiLoading(formatTypedTimeInput(e.target.value, jamSelesaiLoading))
+                    }
+                    onBlur={() => setJamSelesaiLoading((prev) => normalizeTypedTimeOnBlur(prev))}
+                    className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+                  />
+                  {formLoadingDuration ? (
                     <p
-                      className={`text-[11px] font-mono font-semibold tabular-nums inline-flex items-center gap-1.5 px-2 py-0.5 rounded border ${
-                        formLiveTimer.isOverTwoHours
+                      className={`text-[11px] font-semibold tabular-nums inline-flex items-center gap-1.5 px-2 py-0.5 rounded border ${
+                        formLoadingDuration.isOverTwoHours
                           ? 'bg-red-100/80 border-red-300 text-red-800'
                           : 'bg-yellow-100/80 border-yellow-400 text-yellow-900'
                       }`}
                     >
                       <span
-                        className={`w-1.5 h-1.5 rounded-full animate-pulse ${
-                          formLiveTimer.isOverTwoHours ? 'bg-red-600' : 'bg-yellow-500'
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          formLoadingDuration.isOverTwoHours ? 'bg-red-600' : 'bg-yellow-500'
                         }`}
                       />
-                      Timer: {formLiveTimer.clockText} (
-                      {formLiveTimer.isOverTwoHours ? '> 2 jam' : '< 2 jam'})
+                      Durasi Loading: {formLoadingDuration.formatted} ({formLoadingDuration.rangeLabel}
+                      {formLoadingDuration.isOvernight ? ', +1 hari' : ''})
                     </p>
-                  )
-                ) : (
-                  <p className="text-[11px] text-slate-400">
-                    Durasi dihitung otomatis saat jam masuk &amp; keluar terisi
-                  </p>
-                )}
+                  ) : formLoadingLiveTimer ? (
+                    formLoadingLiveTimer.isPendingStart ? (
+                      <p className="text-[11px] text-slate-500 tabular-nums">
+                        Timer Loading menunggu jam mulai ({jamMulaiLoading})
+                      </p>
+                    ) : (
+                      <p
+                        className={`text-[11px] font-mono font-semibold tabular-nums inline-flex items-center gap-1.5 px-2 py-0.5 rounded border ${
+                          formLoadingLiveTimer.isOverTwoHours
+                            ? 'bg-red-100/80 border-red-300 text-red-800'
+                            : 'bg-yellow-100/80 border-yellow-400 text-yellow-900'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full animate-pulse ${
+                            formLoadingLiveTimer.isOverTwoHours ? 'bg-red-600' : 'bg-yellow-500'
+                          }`}
+                        />
+                        Loading: {formLoadingLiveTimer.clockText}
+                      </p>
+                    )
+                  ) : (
+                    <p className="text-[11px] text-slate-400">
+                      Durasi dihitung dari Jam Mulai ke Selesai Loading
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Jam Selesai Surat Jalan */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="drv-jam-selesai-do"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Jam Selesai Surat Jalan (Opsional)
+                    </label>
+                    <div className="flex items-center gap-2">
+                      {jamSelesaiDo && (
+                        <button
+                          type="button"
+                          onClick={() => setJamSelesaiDo('')}
+                          className="text-[11px] font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+                        >
+                          Kosongkan
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setJamSelesaiDo(getCurrentTimeHHMM())}
+                        className="text-[11px] font-medium text-blue-700 hover:underline cursor-pointer"
+                      >
+                        Sekarang
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    id="drv-jam-selesai-do"
+                    type="time"
+                    value={jamSelesaiDo}
+                    onChange={(e) => setJamSelesaiDo(e.target.value)}
+                    className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
+                  />
+                  {formDoDuration ? (
+                    <p
+                      className={`text-[11px] font-semibold tabular-nums inline-flex items-center gap-1.5 px-2 py-0.5 rounded border ${
+                        formDoDuration.isOverTwoHours
+                          ? 'bg-red-100/80 border-red-300 text-red-800'
+                          : 'bg-yellow-100/80 border-yellow-400 text-yellow-900'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          formDoDuration.isOverTwoHours ? 'bg-red-600' : 'bg-yellow-500'
+                        }`}
+                      />
+                      Durasi Surat Jalan: {formDoDuration.formatted} ({formDoDuration.rangeLabel}
+                      {formDoDuration.isOvernight ? ', +1 hari' : ''})
+                    </p>
+                  ) : formDoLiveTimer ? (
+                    formDoLiveTimer.isPendingStart ? (
+                      <p className="text-[11px] text-slate-500 tabular-nums">
+                        Timer menunggu Jam Terima DO ({jamMasuk})
+                      </p>
+                    ) : (
+                      <p
+                        className={`text-[11px] font-mono font-semibold tabular-nums inline-flex items-center gap-1.5 px-2 py-0.5 rounded border ${
+                          formDoLiveTimer.isOverTwoHours
+                            ? 'bg-red-100/80 border-red-300 text-red-800'
+                            : 'bg-yellow-100/80 border-yellow-400 text-yellow-900'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full animate-pulse ${
+                            formDoLiveTimer.isOverTwoHours ? 'bg-red-600' : 'bg-yellow-500'
+                          }`}
+                        />
+                        Timer Surat Jalan: {formDoLiveTimer.clockText} (
+                        {formDoLiveTimer.isOverTwoHours ? '> 2 jam' : '< 2 jam'})
+                      </p>
+                    )
+                  ) : (
+                    <p className="text-[11px] text-slate-400">
+                      Durasi dihitung dari Jam Terima DO ke Jam Selesai Surat Jalan
+                    </p>
+                  )}
+                </div>
+
+                {/* Jam Keluar */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="drv-jam-keluar"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Jam Keluar (Opsional)
+                    </label>
+                    <div className="flex items-center gap-2">
+                      {jamKeluar && (
+                        <button
+                          type="button"
+                          onClick={() => setJamKeluar('')}
+                          className="text-[11px] font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+                        >
+                          Kosongkan
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setJamKeluar(getCurrentTimeHHMM())}
+                        className="text-[11px] font-medium text-blue-700 hover:underline cursor-pointer"
+                      >
+                        Sekarang
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    id="drv-jam-keluar"
+                    type="time"
+                    value={jamKeluar}
+                    onChange={(e) => setJamKeluar(e.target.value)}
+                    className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
+                  />
+                  {formDuration ? (
+                    <p
+                      className={`text-[11px] font-semibold tabular-nums inline-flex items-center gap-1.5 px-2 py-0.5 rounded border ${
+                        formDuration.isOverTwoHours
+                          ? 'bg-red-100/80 border-red-300 text-red-800'
+                          : 'bg-yellow-100/80 border-yellow-400 text-yellow-900'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          formDuration.isOverTwoHours ? 'bg-red-600' : 'bg-yellow-500'
+                        }`}
+                      />
+                      Durasi: {formDuration.formatted} ({formDuration.rangeLabel}
+                      {formDuration.isOvernight ? ', +1 hari' : ''})
+                    </p>
+                  ) : formLiveTimer ? (
+                    formLiveTimer.isPendingStart ? (
+                      <p className="text-[11px] text-slate-500 tabular-nums">
+                        Timer menunggu Jam Terima DO ({jamMasuk})
+                      </p>
+                    ) : (
+                      <p
+                        className={`text-[11px] font-mono font-semibold tabular-nums inline-flex items-center gap-1.5 px-2 py-0.5 rounded border ${
+                          formLiveTimer.isOverTwoHours
+                            ? 'bg-red-100/80 border-red-300 text-red-800'
+                            : 'bg-yellow-100/80 border-yellow-400 text-yellow-900'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full animate-pulse ${
+                            formLiveTimer.isOverTwoHours ? 'bg-red-600' : 'bg-yellow-500'
+                          }`}
+                        />
+                        Timer: {formLiveTimer.clockText} (
+                        {formLiveTimer.isOverTwoHours ? '> 2 jam' : '< 2 jam'})
+                      </p>
+                    )
+                  ) : (
+                    <p className="text-[11px] text-slate-400">
+                      Durasi dihitung otomatis saat Jam Terima DO &amp; Keluar terisi
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -947,9 +1288,12 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 whitespace-nowrap">
                   <th className="py-3 px-4 text-center">No</th>
                   <th className="py-3 px-4">Hari / Tanggal</th>
-                  <th className="py-3 px-4">Jam Masuk</th>
-                  <th className="py-3 px-4">Jam Selesai DO</th>
-                  <th className="py-3 px-4">Durasi Timer DO</th>
+                  <th className="py-3 px-4">Jam Terima DO</th>
+                  <th className="py-3 px-4">Mulai Loading</th>
+                  <th className="py-3 px-4">Selesai Loading</th>
+                  <th className="py-3 px-4">Durasi Loading</th>
+                  <th className="py-3 px-4">Jam Selesai Surat Jalan</th>
+                  <th className="py-3 px-4">Durasi Surat Jalan</th>
                   <th className="py-3 px-4">Jam Keluar</th>
                   <th className="py-3 px-4">Durasi Timer</th>
                   <th className="py-3 px-4">No Mobil</th>
@@ -963,8 +1307,18 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
               <tbody className="divide-y divide-slate-200 text-sm">
                 {filteredEntries.map((item) => {
                   const isConfirming = confirmDeleteId === item.id;
+                  const isLoadStartBusy = quickBusyId === `${item.id}:jamMulaiLoading`;
+                  const isLoadEndBusy = quickBusyId === `${item.id}:jamSelesaiLoading`;
                   const isDoBusy = quickBusyId === `${item.id}:do`;
                   const isClockBusy = quickBusyId === `${item.id}:out`;
+                  const loadDuration = calculateDriverDuration(
+                    item.jamMulaiLoading,
+                    item.jamSelesaiLoading
+                  );
+                  const loadLiveTimer =
+                    !item.jamMulaiLoading || loadDuration || item.jamKeluar
+                      ? null
+                      : calculateLiveDriverTimer(item.tanggal, item.jamMulaiLoading, nowMs);
                   const doDuration = calculateDriverDuration(item.jamMasuk, item.jamSelesaiDo);
                   const doLiveTimer =
                     doDuration || item.jamKeluar
@@ -992,6 +1346,80 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
                         {item.jamMasuk || '-'}
                       </td>
                       <td className="py-3 px-4 font-mono tabular-nums whitespace-nowrap">
+                        <ManualLoadingTimeCell
+                          value={item.jamMulaiLoading || ''}
+                          ariaLabel={`Jam Mulai Loading ${item.noMobil}`}
+                          isBusy={isLoadStartBusy}
+                          onSaveTime={(nextTime) =>
+                            handleManualLoadingTimeUpdate(item, 'jamMulaiLoading', nextTime)
+                          }
+                          onInvalidTime={(msg) => setStatusMsg({ type: 'err', text: msg })}
+                        />
+                      </td>
+                      <td className="py-3 px-4 font-mono tabular-nums whitespace-nowrap">
+                        <ManualLoadingTimeCell
+                          value={item.jamSelesaiLoading || ''}
+                          ariaLabel={`Jam Selesai Loading ${item.noMobil}`}
+                          isBusy={isLoadEndBusy}
+                          onSaveTime={(nextTime) =>
+                            handleManualLoadingTimeUpdate(item, 'jamSelesaiLoading', nextTime)
+                          }
+                          onInvalidTime={(msg) => setStatusMsg({ type: 'err', text: msg })}
+                        />
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        {loadDuration ? (
+                          <div className="space-y-1">
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border text-xs font-semibold tabular-nums ${
+                                loadDuration.isOverTwoHours
+                                  ? 'bg-red-100/80 border-red-300 text-red-800'
+                                  : 'bg-yellow-100/80 border-yellow-400 text-yellow-900'
+                              }`}
+                            >
+                              <span
+                                className={`w-2 h-2 rounded-full shrink-0 ${
+                                  loadDuration.isOverTwoHours ? 'bg-red-600' : 'bg-yellow-500'
+                                }`}
+                              />
+                              {loadDuration.formatted}
+                            </span>
+                            <div className="text-xs font-mono tabular-nums text-slate-400">
+                              {loadDuration.rangeLabel}
+                              {loadDuration.isOvernight ? ' (+1 hari)' : ''}
+                            </div>
+                          </div>
+                        ) : loadLiveTimer ? (
+                          loadLiveTimer.isPendingStart ? (
+                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-slate-200 bg-slate-100 text-slate-600 text-xs font-medium">
+                              Menunggu ({item.jamMulaiLoading})
+                            </span>
+                          ) : (
+                            <div className="space-y-1">
+                              <span
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border text-xs font-mono font-bold tabular-nums ${
+                                  loadLiveTimer.isOverTwoHours
+                                    ? 'bg-red-100/80 border-red-300 text-red-800'
+                                    : 'bg-yellow-100/80 border-yellow-400 text-yellow-900'
+                                }`}
+                              >
+                                <span
+                                  className={`w-2 h-2 rounded-full shrink-0 animate-pulse ${
+                                    loadLiveTimer.isOverTwoHours ? 'bg-red-600' : 'bg-yellow-500'
+                                  }`}
+                                />
+                                {loadLiveTimer.clockText}
+                              </span>
+                              <div className="text-[11px] text-slate-500 tabular-nums">
+                                Loading sejak {item.jamMulaiLoading}
+                              </div>
+                            </div>
+                          )
+                        ) : (
+                          <span className="text-xs text-slate-400">-</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 font-mono tabular-nums whitespace-nowrap">
                         {item.jamSelesaiDo ? (
                           <span className="text-slate-800">{item.jamSelesaiDo}</span>
                         ) : !item.jamKeluar ? (
@@ -999,11 +1427,11 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
                             type="button"
                             disabled={isDoBusy}
                             onClick={() => handleQuickFinishDo(item)}
-                            title="Catat jam selesai DO sekarang"
+                            title="Catat jam selesai surat jalan sekarang"
                             className="inline-flex items-center gap-1 px-2 py-1 border border-emerald-200 bg-emerald-50 text-emerald-700 text-xs font-sans font-medium rounded-md hover:bg-emerald-100 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
                           >
                             <Clock className="w-3 h-3" />
-                            {isDoBusy ? 'Menyimpan...' : 'Catat Selesai DO'}
+                            {isDoBusy ? 'Menyimpan...' : 'Selesai Surat Jalan'}
                           </button>
                         ) : (
                           <span className="text-xs text-slate-400">-</span>
@@ -1055,7 +1483,7 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
                                 {doLiveTimer.clockText}
                               </span>
                               <div className="text-[11px] text-slate-500 tabular-nums">
-                                Proses DO sejak {item.jamMasuk} ·{' '}
+                                Proses SJ sejak {item.jamMasuk} ·{' '}
                                 <span
                                   className={`font-semibold ${
                                     doLiveTimer.isOverTwoHours ? 'text-red-700' : 'text-yellow-800'

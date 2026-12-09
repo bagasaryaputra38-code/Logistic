@@ -234,7 +234,7 @@ export const LiveTvView: React.FC<LiveTvViewProps> = ({
             </div>
             <div className="h-8 w-px bg-slate-800" aria-hidden="true" />
             <div>
-              <div className="text-[11px] text-slate-400">Proses DO</div>
+              <div className="text-[11px] text-slate-400">Proses Surat Jalan</div>
               <div className="text-xl font-bold font-mono text-yellow-300">
                 {stats.pendingDoCount}
               </div>
@@ -285,7 +285,7 @@ export const LiveTvView: React.FC<LiveTvViewProps> = ({
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            Menunggu Selesai DO ({stats.pendingDoCount})
+            Menunggu Surat Jalan ({stats.pendingDoCount})
           </button>
           <button
             type="button"
@@ -364,7 +364,7 @@ export const LiveTvView: React.FC<LiveTvViewProps> = ({
             </h3>
             <p className="text-sm text-slate-400 max-w-md mx-auto">
               {runningRows.length === 0
-                ? 'Kendaraan dengan Jam Masuk yang belum memiliki Jam Keluar akan tampil otomatis secara real-time di layar ini.'
+                ? 'Kendaraan dengan Jam Terima DO yang belum memiliki Jam Keluar akan tampil otomatis secara real-time di layar ini.'
                 : 'Pilih filter Semua Berjalan untuk melihat seluruh kendaraan aktif.'}
             </p>
             <div className="pt-2">
@@ -396,10 +396,10 @@ export const LiveTvView: React.FC<LiveTvViewProps> = ({
                   <th className="py-3.5 px-4 text-center">No</th>
                   <th className="py-3.5 px-4">No Mobil &amp; Armada</th>
                   <th className="py-3.5 px-4">Supir &amp; Transporter</th>
-                  <th className="py-3.5 px-4">Jam Masuk</th>
-                  <th className="py-3.5 px-4">Durasi Timer DO</th>
+                  <th className="py-3.5 px-4">Jam Terima DO</th>
+                  <th className="py-3.5 px-4">Durasi Surat Jalan</th>
                   <th className="py-3.5 px-4">Durasi Timer Total</th>
-                  <th className="py-3.5 px-4">Status &amp; Keterangan</th>
+                  <th className="py-3.5 px-4">Status Loading &amp; Keterangan</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/90">
@@ -438,11 +438,16 @@ export const LiveTvView: React.FC<LiveTvViewProps> = ({
                         </div>
                       </td>
 
-                      {/* Jam Masuk */}
+                      {/* Jam Terima DO & Loading */}
                       <td className="py-4 px-4 whitespace-nowrap">
                         <div className="font-mono text-lg font-semibold tabular-nums text-slate-100">
                           {entry.jamMasuk}
                         </div>
+                        {(entry.jamMulaiLoading || entry.jamSelesaiLoading) && (
+                          <div className="text-xs font-mono text-slate-400 mt-0.5">
+                            Loading: {entry.jamMulaiLoading || '?'} - {entry.jamSelesaiLoading || '...'}
+                          </div>
+                        )}
                         {isOtherDay && (
                           <div className="text-xs text-slate-400 mt-0.5">
                             {formatIndonesianShortDate(entry.tanggal)}
@@ -450,7 +455,7 @@ export const LiveTvView: React.FC<LiveTvViewProps> = ({
                         )}
                       </td>
 
-                      {/* Durasi Timer DO */}
+                      {/* Durasi Surat Jalan */}
                       <td className="py-4 px-4 whitespace-nowrap">
                         {doDuration ? (
                           <div className="space-y-1">
@@ -464,7 +469,7 @@ export const LiveTvView: React.FC<LiveTvViewProps> = ({
                               {doDuration.formatted}
                             </span>
                             <div className="text-xs text-slate-400 font-mono tabular-nums">
-                              Selesai DO {entry.jamSelesaiDo}
+                              Selesai SJ {entry.jamSelesaiDo}
                             </div>
                           </div>
                         ) : doLive ? (
@@ -489,7 +494,7 @@ export const LiveTvView: React.FC<LiveTvViewProps> = ({
                                   doLive.isOverTwoHours ? 'text-red-300' : 'text-yellow-300'
                                 }`}
                               >
-                                Proses DO · {doLive.isOverTwoHours ? '> 2 jam' : '< 2 jam'}
+                                Proses SJ · {doLive.isOverTwoHours ? '> 2 jam' : '< 2 jam'}
                               </div>
                             </div>
                           )
@@ -535,8 +540,12 @@ export const LiveTvView: React.FC<LiveTvViewProps> = ({
                       <td className="py-4 px-4 min-w-[180px] max-w-xs">
                         <div className="text-xs font-semibold text-slate-200">
                           {entry.jamSelesaiDo
-                            ? `DO Selesai (${entry.jamSelesaiDo}) · Menunggu Keluar`
-                            : 'Sedang Proses Loading'}
+                            ? `Surat Jalan Selesai (${entry.jamSelesaiDo}) · Menunggu Keluar`
+                            : entry.jamSelesaiLoading
+                              ? `Selesai Loading (${entry.jamSelesaiLoading}) · Proses Surat Jalan`
+                              : entry.jamMulaiLoading
+                                ? `Sedang Loading (Mulai ${entry.jamMulaiLoading})`
+                                : 'Menunggu Mulai Loading'}
                         </div>
                         {entry.keterangan && (
                           <div className="text-xs text-slate-400 mt-0.5 line-clamp-2">
