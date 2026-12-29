@@ -241,7 +241,7 @@ export const LiveTvView: React.FC<LiveTvViewProps> = ({
             </div>
             <div className="h-8 w-px bg-slate-800" aria-hidden="true" />
             <div>
-              <div className="text-[11px] text-slate-400">Di Atas 2 Jam</div>
+              <div className="text-[11px] text-slate-400">DI ATAS 2 JAM</div>
               <div
                 className={`text-xl font-bold font-mono ${
                   stats.overTwoHoursCount > 0 ? 'text-red-400' : 'text-slate-300'
