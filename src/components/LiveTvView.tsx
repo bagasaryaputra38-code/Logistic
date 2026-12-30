@@ -395,7 +395,7 @@ export const LiveTvView: React.FC<LiveTvViewProps> = ({
                 <tr className="bg-slate-900/90 border-b border-slate-800 text-xs font-semibold text-slate-400 whitespace-nowrap">
                   <th className="py-3.5 px-4 text-center">No</th>
                   <th className="py-3.5 px-4">No Mobil &amp; Armada</th>
-                  <th className="py-3.5 px-4">Supir &amp; Transporter</th>
+                  <th className="py-3.5 px-4">Supir &amp; Customer</th>
                   <th className="py-3.5 px-4">Jam Terima DO</th>
                   <th className="py-3.5 px-4">Durasi Surat Jalan</th>
                   <th className="py-3.5 px-4">Durasi Timer Total</th>
@@ -428,7 +428,7 @@ export const LiveTvView: React.FC<LiveTvViewProps> = ({
                         </div>
                       </td>
 
-                      {/* Supir & Transporter */}
+                      {/* Supir & Customer */}
                       <td className="py-4 px-4 whitespace-nowrap">
                         <div className="text-base font-semibold text-slate-100">
                           {entry.supir}

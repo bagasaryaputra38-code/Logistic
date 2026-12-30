@@ -223,7 +223,7 @@ export function sanitizeDriverLogPayload(
   if (!noMobil) throw new Error('No Mobil wajib diisi.');
   if (!supir) throw new Error('Nama Supir wajib diisi.');
   if (!jenisKendaraan) throw new Error('Jenis Kendaraan wajib diisi.');
-  if (!transporter) throw new Error('Transporter wajib diisi.');
+  if (!transporter) throw new Error('Customer wajib diisi.');
 
   return {
     ownerId,
@@ -388,7 +388,7 @@ export function exportDriverLogsCsv(entries: DriverLogEntry[]): void {
     'No Mobil',
     'Supir',
     'Jenis Kendaraan',
-    'Transporter',
+    'Customer',
     'Keterangan',
   ];
 
@@ -436,26 +436,112 @@ export function exportDriverLogsCsv(entries: DriverLogEntry[]): void {
   downloadCsvFile(`data_supir_${getLocalDateStamp()}.csv`, headers, rows);
 }
 
-export function exportDriverLogsXlsx(entries: DriverLogEntry[]): void {
-  const headers = [
-    'No',
-    'Tanggal',
-    'Hari',
-    'Jam Terima DO',
-    'Jam Mulai Loading',
-    'Jam Selesai Loading',
-    'Durasi Loading',
-    'Jam Selesai Surat Jalan',
-    'Durasi Selesai Surat Jalan',
-    'Jam Keluar',
-    'Range Waktu',
-    'Durasi',
-    'No Mobil',
-    'Supir',
-    'Jenis Kendaraan',
-    'Transporter',
-    'Keterangan',
-  ];
+export type DriverLogExportColumnKey =
+  | 'no'
+  | 'tanggal'
+  | 'hari'
+  | 'jamMasuk'
+  | 'jamMulaiLoading'
+  | 'jamSelesaiLoading'
+  | 'durasiLoading'
+  | 'jamSelesaiDo'
+  | 'durasiDo'
+  | 'jamKeluar'
+  | 'rangeWaktu'
+  | 'durasi'
+  | 'noMobil'
+  | 'supir'
+  | 'jenisKendaraan'
+  | 'transporter'
+  | 'keterangan';
+
+export interface DriverLogExportColumnDef {
+  key: DriverLogExportColumnKey;
+  label: string;
+  isText?: boolean;
+  defaultCompact?: boolean;
+  getValue: (item: DriverLogEntry) => string | number;
+}
+
+export const DRIVER_LOG_EXPORT_COLUMNS: DriverLogExportColumnDef[] = [
+  { key: 'no', label: 'No', defaultCompact: true, getValue: (item) => item.no },
+  { key: 'tanggal', label: 'Tanggal', isText: true, defaultCompact: true, getValue: (item) => item.tanggal },
+  { key: 'hari', label: 'Hari', isText: true, getValue: (item) => getCsvDayName(item.tanggal) },
+  { key: 'jamMasuk', label: 'Jam Terima DO', isText: true, defaultCompact: true, getValue: (item) => item.jamMasuk || '-' },
+  { key: 'jamMulaiLoading', label: 'Jam Mulai Loading', isText: true, defaultCompact: true, getValue: (item) => item.jamMulaiLoading || '-' },
+  { key: 'jamSelesaiLoading', label: 'Jam Selesai Loading', isText: true, defaultCompact: true, getValue: (item) => item.jamSelesaiLoading || '-' },
+  {
+    key: 'durasiLoading',
+    label: 'Durasi Loading',
+    isText: true,
+    defaultCompact: true,
+    getValue: (item) => {
+      const loadDur = calculateDriverDuration(item.jamMulaiLoading, item.jamSelesaiLoading);
+      return loadDur ? `${loadDur.formatted}${loadDur.isOvernight ? ' (+1 hari)' : ''}` : '-';
+    },
+  },
+  { key: 'jamSelesaiDo', label: 'Jam Selesai Surat Jalan', isText: true, defaultCompact: true, getValue: (item) => item.jamSelesaiDo || '-' },
+  {
+    key: 'durasiDo',
+    label: 'Durasi Selesai Surat Jalan',
+    isText: true,
+    getValue: (item) => {
+      const doDur = calculateDriverDuration(item.jamMasuk, item.jamSelesaiDo);
+      return doDur ? `${doDur.formatted}${doDur.isOvernight ? ' (+1 hari)' : ''}` : '-';
+    },
+  },
+  { key: 'jamKeluar', label: 'Jam Keluar', isText: true, defaultCompact: true, getValue: (item) => item.jamKeluar || '-' },
+  {
+    key: 'rangeWaktu',
+    label: 'Range Waktu',
+    isText: true,
+    getValue: (item) => {
+      const dur = calculateDriverDuration(item.jamMasuk, item.jamKeluar);
+      return dur ? dur.rangeLabel : '-';
+    },
+  },
+  {
+    key: 'durasi',
+    label: 'Durasi',
+    isText: true,
+    defaultCompact: true,
+    getValue: (item) => {
+      const dur = calculateDriverDuration(item.jamMasuk, item.jamKeluar);
+      return dur ? `${dur.formatted}${dur.isOvernight ? ' (+1 hari)' : ''}` : '-';
+    },
+  },
+  { key: 'noMobil', label: 'No Mobil', defaultCompact: true, getValue: (item) => item.noMobil },
+  { key: 'supir', label: 'Supir', defaultCompact: true, getValue: (item) => item.supir },
+  { key: 'jenisKendaraan', label: 'Jenis Kendaraan', defaultCompact: true, getValue: (item) => item.jenisKendaraan },
+  { key: 'transporter', label: 'Customer', defaultCompact: true, getValue: (item) => item.transporter },
+  { key: 'keterangan', label: 'Keterangan', defaultCompact: true, getValue: (item) => item.keterangan || '-' },
+];
+
+export interface ExportDriverLogsXlsxOptions {
+  columnKeys?: DriverLogExportColumnKey[];
+  fileName?: string;
+}
+
+export function exportDriverLogsXlsx(
+  entries: DriverLogEntry[],
+  options?: ExportDriverLogsXlsxOptions
+): void {
+  const selectedKeySet =
+    options?.columnKeys && options.columnKeys.length > 0
+      ? new Set<DriverLogExportColumnKey>(options.columnKeys)
+      : null;
+
+  const activeColumns = selectedKeySet
+    ? DRIVER_LOG_EXPORT_COLUMNS.filter((col) => selectedKeySet.has(col.key))
+    : DRIVER_LOG_EXPORT_COLUMNS;
+
+  if (activeColumns.length === 0) return;
+
+  const headers = activeColumns.map((col) => col.label);
+  const textColumnIndices = activeColumns.reduce<number[]>((acc, col, idx) => {
+    if (col.isText) acc.push(idx);
+    return acc;
+  }, []);
 
   const ordered = [...entries].sort((a, b) => {
     const dateCmp = a.tanggal.localeCompare(b.tanggal);
@@ -463,47 +549,15 @@ export function exportDriverLogsXlsx(entries: DriverLogEntry[]): void {
     return a.no - b.no;
   });
 
-  const rows = ordered.map((item) => {
-    const loadDur = calculateDriverDuration(item.jamMulaiLoading, item.jamSelesaiLoading);
-    const loadDurText = loadDur
-      ? `${loadDur.formatted}${loadDur.isOvernight ? ' (+1 hari)' : ''}`
-      : '-';
-    const doDur = calculateDriverDuration(item.jamMasuk, item.jamSelesaiDo);
-    const doDurText = doDur
-      ? `${doDur.formatted}${doDur.isOvernight ? ' (+1 hari)' : ''}`
-      : '-';
-    const dur = calculateDriverDuration(item.jamMasuk, item.jamKeluar);
-    const durText = dur
-      ? `${dur.formatted}${dur.isOvernight ? ' (+1 hari)' : ''}`
-      : '-';
+  const rows = ordered.map((item) => activeColumns.map((col) => col.getValue(item)));
+  const fileName = options?.fileName || `data_supir_${getLocalDateStamp()}.xlsx`;
 
-    return [
-      item.no,
-      item.tanggal,
-      getCsvDayName(item.tanggal),
-      item.jamMasuk || '-',
-      item.jamMulaiLoading || '-',
-      item.jamSelesaiLoading || '-',
-      loadDurText,
-      item.jamSelesaiDo || '-',
-      doDurText,
-      item.jamKeluar || '-',
-      dur ? dur.rangeLabel : '-',
-      durText,
-      item.noMobil,
-      item.supir,
-      item.jenisKendaraan,
-      item.transporter,
-      item.keterangan || '-',
-    ];
-  });
-
-  downloadXlsxFile(`data_supir_${getLocalDateStamp()}.xlsx`, [
+  downloadXlsxFile(fileName, [
     {
       sheetName: 'Data Supir',
       headers,
       rows,
-      textColumnIndices: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+      textColumnIndices,
     },
   ]);
 }

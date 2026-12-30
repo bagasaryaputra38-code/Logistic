@@ -4,7 +4,6 @@ import {
   Check,
   CheckCircle2,
   Clock,
-  Download,
   Edit3,
   FileSpreadsheet,
   RefreshCw,
@@ -18,11 +17,10 @@ import {
 import {
   calculateDriverDuration,
   calculateLiveDriverTimer,
-  exportDriverLogsCsv,
-  exportDriverLogsXlsx,
   formatAverageDurationMinutes,
   getNextDriverNoForDate,
 } from '../services/driverLogService';
+import { DriverExportModal } from './DriverExportModal';
 import {
   DRIVER_VEHICLE_TYPES,
   DriverLogEntry,
@@ -230,6 +228,7 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [clearingAll, setClearingAll] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
   const noMobilInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -268,12 +267,11 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
 
   const hasActiveTimers = useMemo(() => {
     const hasActiveForm = Boolean(
-      (jamMasuk.trim() && (!jamKeluar.trim() || !jamSelesaiDo.trim())) ||
-        (jamMulaiLoading.trim() && !jamSelesaiLoading.trim() && !jamKeluar.trim())
+      jamMulaiLoading.trim() && !jamSelesaiLoading.trim() && !jamKeluar.trim()
     );
     const hasActiveRow = entries.some((e) => Boolean(e.jamMasuk && !e.jamKeluar));
     return hasActiveForm || hasActiveRow;
-  }, [entries, jamMasuk, jamMulaiLoading, jamSelesaiLoading, jamSelesaiDo, jamKeluar]);
+  }, [entries, jamMulaiLoading, jamSelesaiLoading, jamKeluar]);
 
   useEffect(() => {
     if (!hasActiveTimers) return;
@@ -302,22 +300,9 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
     [jamMasuk, jamSelesaiDo]
   );
 
-  const formDoLiveTimer = useMemo(
-    () =>
-      jamSelesaiDo.trim() || jamKeluar.trim()
-        ? null
-        : calculateLiveDriverTimer(tanggal, jamMasuk, nowMs),
-    [tanggal, jamMasuk, jamSelesaiDo, jamKeluar, nowMs]
-  );
-
   const formDuration = useMemo(
     () => calculateDriverDuration(jamMasuk, jamKeluar),
     [jamMasuk, jamKeluar]
-  );
-
-  const formLiveTimer = useMemo(
-    () => (jamKeluar.trim() ? null : calculateLiveDriverTimer(tanggal, jamMasuk, nowMs)),
-    [tanggal, jamMasuk, jamKeluar, nowMs]
   );
 
   const activeTimerStats = useMemo(() => {
@@ -386,7 +371,7 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
       return;
     }
     if (!transporter.trim()) {
-      setStatusMsg({ type: 'err', text: 'Transporter wajib diisi.' });
+      setStatusMsg({ type: 'err', text: 'Customer wajib diisi.' });
       return;
     }
 
@@ -930,28 +915,6 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
                       Durasi Surat Jalan: {formDoDuration.formatted} ({formDoDuration.rangeLabel}
                       {formDoDuration.isOvernight ? ', +1 hari' : ''})
                     </p>
-                  ) : formDoLiveTimer ? (
-                    formDoLiveTimer.isPendingStart ? (
-                      <p className="text-[11px] text-slate-500 tabular-nums">
-                        Timer menunggu Jam Terima DO ({jamMasuk})
-                      </p>
-                    ) : (
-                      <p
-                        className={`text-[11px] font-mono font-semibold tabular-nums inline-flex items-center gap-1.5 px-2 py-0.5 rounded border ${
-                          formDoLiveTimer.isOverTwoHours
-                            ? 'bg-red-100/80 border-red-300 text-red-800'
-                            : 'bg-yellow-100/80 border-yellow-400 text-yellow-900'
-                        }`}
-                      >
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full animate-pulse ${
-                            formDoLiveTimer.isOverTwoHours ? 'bg-red-600' : 'bg-yellow-500'
-                          }`}
-                        />
-                        Timer Surat Jalan: {formDoLiveTimer.clockText} (
-                        {formDoLiveTimer.isOverTwoHours ? '> 2 jam' : '< 2 jam'})
-                      </p>
-                    )
                   ) : (
                     <p className="text-[11px] text-slate-400">
                       Durasi dihitung dari Jam Terima DO ke Jam Selesai Surat Jalan
@@ -1010,28 +973,6 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
                       Durasi: {formDuration.formatted} ({formDuration.rangeLabel}
                       {formDuration.isOvernight ? ', +1 hari' : ''})
                     </p>
-                  ) : formLiveTimer ? (
-                    formLiveTimer.isPendingStart ? (
-                      <p className="text-[11px] text-slate-500 tabular-nums">
-                        Timer menunggu Jam Terima DO ({jamMasuk})
-                      </p>
-                    ) : (
-                      <p
-                        className={`text-[11px] font-mono font-semibold tabular-nums inline-flex items-center gap-1.5 px-2 py-0.5 rounded border ${
-                          formLiveTimer.isOverTwoHours
-                            ? 'bg-red-100/80 border-red-300 text-red-800'
-                            : 'bg-yellow-100/80 border-yellow-400 text-yellow-900'
-                        }`}
-                      >
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full animate-pulse ${
-                            formLiveTimer.isOverTwoHours ? 'bg-red-600' : 'bg-yellow-500'
-                          }`}
-                        />
-                        Timer: {formLiveTimer.clockText} (
-                        {formLiveTimer.isOverTwoHours ? '> 2 jam' : '< 2 jam'})
-                      </p>
-                    )
                   ) : (
                     <p className="text-[11px] text-slate-400">
                       Durasi dihitung otomatis saat Jam Terima DO &amp; Keluar terisi
@@ -1055,20 +996,20 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
                 list="driver-vehicle-types"
                 required
                 maxLength={VALIDATION_LIMITS.MAX_JENIS_KENDARAAN_LENGTH}
-                placeholder="Pilih / ketik (CDD, Fuso, Tronton...)"
+                placeholder="Pilih / ketik (Engkel, CDD, Fuso, Tronton...)"
                 value={jenisKendaraan}
                 onChange={(e) => setJenisKendaraan(e.target.value)}
                 className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
               />
             </div>
 
-            {/* Transporter */}
+            {/* Customer */}
             <div className="space-y-1.5">
               <label
                 htmlFor="drv-transporter"
                 className="block text-xs font-semibold text-slate-700"
               >
-                Transporter
+                Customer
               </label>
               <input
                 id="drv-transporter"
@@ -1076,7 +1017,7 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
                 list="driver-transporter-list"
                 required
                 maxLength={VALIDATION_LIMITS.MAX_TRANSPORTER_LENGTH}
-                placeholder="Pilih / ketik nama transporter"
+                placeholder="Pilih / ketik nama customer"
                 value={transporter}
                 onChange={(e) => setTransporter(e.target.value)}
                 className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
@@ -1165,7 +1106,7 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Cari no mobil, supir, transporter..."
+                placeholder="Cari no mobil, supir, customer..."
                 className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-200 bg-slate-50 text-xs sm:text-sm text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
               />
             </div>
@@ -1204,18 +1145,8 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              disabled={filteredEntries.length === 0}
-              onClick={() => exportDriverLogsCsv(filteredEntries)}
-              className="inline-flex items-center gap-1.5 h-9 px-3 border border-slate-200 bg-white text-slate-700 text-xs font-medium rounded-lg hover:bg-slate-50 disabled:opacity-40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Download className="w-3.5 h-3.5" />
-              CSV
-            </button>
-
-            <button
-              type="button"
-              disabled={filteredEntries.length === 0}
-              onClick={() => exportDriverLogsXlsx(filteredEntries)}
+              disabled={entries.length === 0}
+              onClick={() => setIsExportModalOpen(true)}
               className="inline-flex items-center gap-1.5 h-9 px-3 border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-medium rounded-lg hover:bg-emerald-100 disabled:opacity-40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -1299,7 +1230,7 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
                   <th className="py-3 px-4">No Mobil</th>
                   <th className="py-3 px-4">Supir</th>
                   <th className="py-3 px-4">Jenis Kendaraan</th>
-                  <th className="py-3 px-4">Transporter</th>
+                  <th className="py-3 px-4">Customer</th>
                   <th className="py-3 px-4">Keterangan</th>
                   <th className="py-3 px-4 text-right">Aksi</th>
                 </tr>
@@ -1646,6 +1577,16 @@ export const DataSupirView: React.FC<DataSupirViewProps> = ({
           </div>
         )}
       </section>
+
+      <DriverExportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        allEntries={entries}
+        filteredEntries={filteredEntries}
+        activeFilterDate={filterDate}
+        activeSearchTerm={searchTerm}
+        todayStr={todayStr}
+      />
     </div>
   );
 };

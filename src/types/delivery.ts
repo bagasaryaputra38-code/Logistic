@@ -202,6 +202,7 @@ export interface OtpRequestFormState {
 }
 
 export const DRIVER_VEHICLE_TYPES = [
+  'Engkel',
   'CDD',
   'CDD Long',
   'CDE',
